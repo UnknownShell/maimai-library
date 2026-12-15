@@ -27,7 +27,7 @@ powershell -ExecutionPolicy Bypass -File build_apk.ps1
 ## 致谢
 
 - [MaimaiData](https://github.com/PaperPig/MaimaiData)
-- [Unionapp（ReiUnion）](https://reiunion.apifox.cn/8072988m0)
+- [Unionapp（ReiUnion）](https://union.godserver.cn/)
 - [水鱼查分器（Diving-Fish）](https://www.diving-fish.com/maimaidx/prober/)
 - [落雪查分器（LXNS）](https://maimai.lxns.net/)
 - [DXRating / dxdata](https://dxrating.net/)

@@ -174,7 +174,7 @@ public class DataSourceManager {
     }
 
     private static String updateLibrarySync(Context ctx) throws Exception {
-        String raw = httpGet(URL_DXDATA, "MaimaiLibrary/1.0.0");
+        String raw = httpGet(URL_DXDATA, "MaimaiLibrary/1.0.1");
         JSONObject dx = new JSONObject(raw);
         JSONArray srcSongs = dx.optJSONArray("songs");
         if (srcSongs == null || srcSongs.length() < 100) {
@@ -439,7 +439,7 @@ public class DataSourceManager {
             } catch (Exception ignore) {}
         }
         if (musicJson == null) {
-            String fallback = httpGet(URL_DF_MUSIC_DATA, "MaimaiLibrary/1.0.0");
+            String fallback = httpGet(URL_DF_MUSIC_DATA, "MaimaiLibrary/1.0.1");
             JSONArray check = new JSONArray(fallback);
             if (check.length() > 100) {
                 musicJson = fallback;

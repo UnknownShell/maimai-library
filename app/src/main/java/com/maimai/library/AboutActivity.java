@@ -141,7 +141,7 @@ public class AboutActivity extends Activity {
         addLinkRow(ackCard, true,
                 "Unionapp（ReiUnion）",
                 "Best 50 云端拼贴模板、在线别名检索与机厅查询接口",
-                "https://reiunion.apifox.cn/8072988m0");
+                "https://union.godserver.cn/");
         addLinkRow(ackCard, true,
                 "水鱼查分器（Diving-Fish）",
                 "舞萌 DX 成绩同步、B50 查分与微信传分支持",

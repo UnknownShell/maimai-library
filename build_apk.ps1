@@ -53,7 +53,7 @@ $manifest = Join-Path $src 'AndroidManifest.xml'
 $assets = Join-Path $src 'assets'
 $baseApk = Join-Path $build 'base.apk'
 & $aapt2 link -o $baseApk -I $androidJar --manifest $manifest -R $compiledRes -A $assets --java $genDir `
-    --min-sdk-version 21 --target-sdk-version 34 --version-code 17 --version-name 1.0.0 --auto-add-overlay
+    --min-sdk-version 21 --target-sdk-version 34 --version-code 18 --version-name 1.0.1 --auto-add-overlay
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
 # --- 3) compile java ---

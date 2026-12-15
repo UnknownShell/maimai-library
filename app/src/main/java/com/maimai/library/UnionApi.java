@@ -37,7 +37,7 @@ public class UnionApi {
 
     public static final String BASE_URL = "https://union.godserver.cn";
     public static final String CDN_BASE = "https://cdn.godserver.cn";
-    private static final String UA = "maimai-library/1.0.0 (ReiUnion-Client)";
+    private static final String UA = "maimai-library/1.0.1 (ReiUnion-Client)";
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<Integer, List<String>> ALIAS_CACHE = new ConcurrentHashMap<>();
