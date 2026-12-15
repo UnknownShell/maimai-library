@@ -1,0 +1,17 @@
+# Local toolchain, build outputs & temporary artifacts
+toolchain/
+build/
+build_hyp/
+dist/
+unpack/
+*.apk
+*.ap_
+*.dex
+*.class
+*.keystore
+*.jks
+__pycache__/
+diag*.py
+pack_apk.py~
+.DS_Store
+Thumbs.db

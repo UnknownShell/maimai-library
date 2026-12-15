@@ -1,0 +1,408 @@
+package com.maimai.library;
+
+import android.content.Context;
+import android.content.res.AssetManager;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.Locale;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Loads the bundled catalog (assets/data.json) into memory. */
+public class Model {
+
+    public static class Tag {
+        public String name, color;
+    }
+
+    public static class TagGroup {
+        public int id; public String name;
+    }
+    public static class TagInfo {
+        public int id; public String name; public int group;
+    }
+
+    public static class Sheet {
+        public int id = -1;
+        public String type, typeName, diff, color, level, designer, notes, version, date, comment;
+        public double internal;
+        public boolean hasInternal;
+        public boolean special;
+        public List<String> multiver = new ArrayList<>();
+        public List<String> servers = new ArrayList<>();
+        public List<Tag> tags = new ArrayList<>();
+    }
+
+    public static class Song {
+        public String id, title, artist, category, version, reading;
+        public Double bpm;
+        public boolean isNew, isLocked;
+        public List<String> aliases = new ArrayList<>();
+        public List<String> acronyms = new ArrayList<>();
+        public List<Integer> tagIds = new ArrayList<>();
+        public List<Sheet> sheets = new ArrayList<>();
+        public String hay = "";  // lowercased search haystack
+    }
+
+    public static final List<Song> SONGS = new ArrayList<>();
+    public static final List<String> CATEGORIES = new ArrayList<>();
+    public static final List<String> VERSIONS = new ArrayList<>();
+    public static final List<TagGroup> TAG_GROUPS = new ArrayList<>();
+    public static final List<TagInfo> TAGS = new ArrayList<>();
+    public static final Set<Integer> CN_NEW_IDS = new HashSet<>();
+    public static final Map<Integer, String> CN_FROM = new HashMap<>();
+    public static final Map<Integer, Song> BY_DF_ID = new HashMap<>();
+    public static String updatedAt = "";
+    public static int sheetCount = 0, aliasCount = 0;
+    public static boolean loaded = false;
+
+    public static void ensureLoaded(Context ctx) {
+        if (loaded) return;
+        synchronized (Model.class) {
+            if (loaded) return;
+            load(ctx);
+            loaded = true;
+        }
+    }
+
+    public static void reload(Context ctx) {
+        synchronized (Model.class) {
+            SONGS.clear();
+            CATEGORIES.clear();
+            VERSIONS.clear();
+            TAG_GROUPS.clear();
+            TAGS.clear();
+            CN_NEW_IDS.clear();
+            CN_FROM.clear();
+            BY_DF_ID.clear();
+            sheetCount = 0;
+            aliasCount = 0;
+            load(ctx);
+            loaded = true;
+        }
+    }
+
+    private static String readStream(InputStream in) throws Exception {
+        try {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            return bo.toString("UTF-8");
+        } finally {
+            try { in.close(); } catch (Exception ignore) {}
+        }
+    }
+
+    private static String readAsset(AssetManager am, String name) {
+        try {
+            return readStream(am.open(name));
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to read asset " + name, e);
+        }
+    }
+
+    private static String readCatalogJson(Context ctx) {
+        File cached = new File(ctx.getApplicationContext().getFilesDir(), "dxdata_library.json");
+        if (cached.exists() && cached.length() > 1024) {
+            try {
+                String s = readStream(new FileInputStream(cached));
+                JSONObject test = new JSONObject(s);
+                if (test.optJSONArray("songs") != null && test.optJSONArray("songs").length() > 0) {
+                    return s;
+                }
+            } catch (Exception ignore) {}
+        }
+        return readAsset(ctx.getAssets(), "data.json");
+    }
+
+    private static void load(Context ctx) {
+        try {
+            JSONObject root = new JSONObject(readCatalogJson(ctx));
+            updatedAt = root.optString("updatedAt", "");
+            JSONObject counts = root.optJSONObject("counts");
+            if (counts != null) { sheetCount = counts.optInt("sheets"); aliasCount = counts.optInt("aliases"); }
+
+            JSONArray cats = root.optJSONArray("categories");
+            if (cats != null) for (int i = 0; i < cats.length(); i++) CATEGORIES.add(cats.getString(i));
+
+            JSONArray vers = root.optJSONArray("versions");
+            if (vers != null) for (int i = 0; i < vers.length(); i++) VERSIONS.add(vers.getString(i));
+
+            JSONArray tgs = root.optJSONArray("tagGroups");
+            if (tgs != null) for (int i = 0; i < tgs.length(); i++) {
+                JSONObject g = tgs.getJSONObject(i);
+                TagGroup tg = new TagGroup(); tg.id = g.optInt("id"); tg.name = g.optString("name");
+                TAG_GROUPS.add(tg);
+            }
+            JSONArray tars = root.optJSONArray("tags");
+            if (tars != null) for (int i = 0; i < tars.length(); i++) {
+                JSONObject o = tars.getJSONObject(i);
+                TagInfo ti = new TagInfo(); ti.id = o.optInt("id"); ti.name = o.optString("name"); ti.group = o.optInt("group");
+                TAGS.add(ti);
+            }
+
+            JSONArray cnew = root.optJSONArray("cnNewIds");
+            if (cnew != null) for (int i = 0; i < cnew.length(); i++) CN_NEW_IDS.add(cnew.getInt(i));
+            JSONObject cfrom = root.optJSONObject("cnFrom");
+            if (cfrom != null) {
+                Iterator<String> it = cfrom.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    try { CN_FROM.put(Integer.parseInt(k), cfrom.optString(k)); } catch (Exception ignore) {}
+                }
+            }
+
+            JSONArray arr = root.optJSONArray("songs");
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                Song s = new Song();
+                s.id = o.optString("id");
+                s.title = o.optString("title");
+                s.artist = o.optString("artist");
+                s.category = o.optString("category");
+                s.version = o.optString("version");
+                s.reading = o.optString("reading", "");
+                if (!o.isNull("bpm")) s.bpm = o.optDouble("bpm");
+                s.isNew = o.optBoolean("isNew");
+                s.isLocked = o.optBoolean("isLocked");
+                JSONArray al = o.optJSONArray("aliases");
+                if (al != null) for (int k = 0; k < al.length(); k++) s.aliases.add(al.getString(k));
+                JSONArray ac = o.optJSONArray("acronyms");
+                if (ac != null) for (int k = 0; k < ac.length(); k++) s.acronyms.add(ac.getString(k));
+                JSONArray tids = o.optJSONArray("tagIds");
+                if (tids != null) for (int k = 0; k < tids.length(); k++) s.tagIds.add(tids.getInt(k));
+                JSONArray shs = o.optJSONArray("sheets");
+                if (shs != null) for (int k = 0; k < shs.length(); k++) {
+                    JSONObject so = shs.getJSONObject(k);
+                    Sheet sh = new Sheet();
+                    sh.id = so.isNull("id") ? -1 : so.optInt("id", -1);
+                    sh.type = so.optString("type");
+                    sh.typeName = so.optString("typeName");
+                    sh.diff = so.optString("diff");
+                    sh.color = so.optString("color", "#8695b8");
+                    sh.level = so.optString("level");
+                    sh.hasInternal = !so.isNull("internal");
+                    sh.internal = so.optDouble("internal");
+                    sh.designer = so.isNull("designer") ? "" : so.optString("designer");
+                    sh.notes = so.optString("notes");
+                    sh.version = so.optString("version");
+                    sh.date = so.optString("date");
+                    sh.special = so.optBoolean("special");
+                    sh.comment = so.isNull("comment") ? "" : so.optString("comment");
+                    JSONArray mv = so.optJSONArray("multiver");
+                    if (mv != null) for (int m = 0; m < mv.length(); m++) sh.multiver.add(mv.getString(m));
+                    JSONArray sv = so.optJSONArray("servers");
+                    if (sv != null) for (int m = 0; m < sv.length(); m++) sh.servers.add(sv.getString(m));
+                    JSONArray tg = so.optJSONArray("tags");
+                    if (tg != null) for (int m = 0; m < tg.length(); m++) {
+                        JSONObject to = tg.getJSONObject(m);
+                        Tag t = new Tag();
+                        t.name = to.optString("n");
+                        t.color = to.optString("c", "#7b88ab");
+                        sh.tags.add(t);
+                    }
+                    s.sheets.add(sh);
+                }
+                for (Sheet sh : s.sheets) {
+                    if (sh.id > 0) BY_DF_ID.put(sh.id, s);
+                }
+                rebuildSongHay(s);
+                SONGS.add(s);
+            }
+            String cachedMusic = ProberPrefs.getCachedMusicData(ctx);
+            if (cachedMusic != null && !cachedMusic.isEmpty()) {
+                try { updateCnMetaFromMusicData(new JSONArray(cachedMusic)); } catch (Exception ignore) {}
+            }
+            loadOnlineAliasesCache(ctx);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to parse data.json", e);
+        }
+    }
+
+    public static void rebuildSongHay(Song s) {
+        if (s == null) return;
+        StringBuilder designers = new StringBuilder();
+        for (Sheet sh : s.sheets) {
+            if (sh.designer != null && !sh.designer.isEmpty() && !"-".equals(sh.designer)) {
+                if (designers.length() > 0) designers.append(' ');
+                designers.append(sh.designer);
+            }
+        }
+        s.hay = (s.title + "\u0001" + s.artist + "\u0001" + join(s.aliases) + "\u0001"
+                + join(s.acronyms) + "\u0001" + s.reading + "\u0001" + designers + "\u0001"
+                + s.id + "\u0001" + s.category + "\u0001" + s.version).toLowerCase(Locale.ROOT);
+    }
+
+    private static String join(List<String> l) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < l.size(); i++) { if (i > 0) b.append(' '); b.append(l.get(i)); }
+        return b.toString();
+    }
+
+    public static Song byId(String id) {
+        for (Song s : SONGS) if (s.id.equals(id)) return s;
+        return null;
+    }
+
+    public static Song byDfId(int dfId) {
+        return BY_DF_ID.get(dfId);
+    }
+
+    public static Song findByUnionSong(int unionId, String title) {
+        if (unionId > 0) {
+            Song s = BY_DF_ID.get(unionId);
+            if (s != null) return s;
+            if (unionId < 10000) {
+                s = BY_DF_ID.get(unionId + 10000);
+                if (s != null) return s;
+            } else {
+                s = BY_DF_ID.get(unionId % 10000);
+                if (s != null) return s;
+            }
+        }
+        if (title != null && !title.trim().isEmpty()) {
+            String t = title.trim();
+            for (Song cand : SONGS) {
+                if (t.equalsIgnoreCase(cand.title)) return cand;
+            }
+        }
+        return null;
+    }
+
+    private static boolean containsAliasIgnoreCase(List<String> list, String target) {
+        for (String a : list) {
+            if (a != null && a.equalsIgnoreCase(target)) return true;
+        }
+        return false;
+    }
+
+    public static synchronized boolean addOnlineAliases(Context ctx, Song s, List<String> aliases) {
+        if (s == null || aliases == null || aliases.isEmpty()) return false;
+        boolean added = false;
+        for (String al : aliases) {
+            if (al == null) continue;
+            String trimmed = al.trim();
+            if (trimmed.isEmpty()) continue;
+            if (!containsAliasIgnoreCase(s.aliases, trimmed) && !containsAliasIgnoreCase(s.acronyms, trimmed)) {
+                s.aliases.add(trimmed);
+                added = true;
+            }
+        }
+        if (added) {
+            rebuildSongHay(s);
+            if (ctx != null) saveOnlineAliasesCache(ctx, s);
+        }
+        return added;
+    }
+
+    private static synchronized void loadOnlineAliasesCache(Context ctx) {
+        if (ctx == null) return;
+        File f = new File(ctx.getApplicationContext().getFilesDir(), "union_aliases_cache.json");
+        if (!f.exists()) return;
+        try (FileInputStream fis = new FileInputStream(f); ByteArrayOutputStream bo = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = fis.read(buf)) > 0) bo.write(buf, 0, n);
+            JSONObject obj = new JSONObject(bo.toString("UTF-8"));
+            Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                Song s = byId(k);
+                if (s == null) continue;
+                JSONArray arr = obj.optJSONArray(k);
+                if (arr == null) continue;
+                boolean changed = false;
+                for (int i = 0; i < arr.length(); i++) {
+                    String al = arr.optString(i, "").trim();
+                    if (!al.isEmpty() && !containsAliasIgnoreCase(s.aliases, al) && !containsAliasIgnoreCase(s.acronyms, al)) {
+                        s.aliases.add(al);
+                        changed = true;
+                    }
+                }
+                if (changed) rebuildSongHay(s);
+            }
+        } catch (Exception ignore) {}
+    }
+
+    private static void saveOnlineAliasesCache(Context ctx, Song s) {
+        File f = new File(ctx.getApplicationContext().getFilesDir(), "union_aliases_cache.json");
+        JSONObject obj = new JSONObject();
+        if (f.exists()) {
+            try (FileInputStream fis = new FileInputStream(f); ByteArrayOutputStream bo = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = fis.read(buf)) > 0) bo.write(buf, 0, n);
+                obj = new JSONObject(bo.toString("UTF-8"));
+            } catch (Exception ignore) {}
+        }
+        try {
+            JSONArray arr = new JSONArray();
+            for (String al : s.aliases) arr.put(al);
+            obj.put(s.id, arr);
+            try (FileOutputStream fos = new FileOutputStream(f)) {
+                fos.write(obj.toString().getBytes("UTF-8"));
+            }
+        } catch (Exception ignore) {}
+    }
+
+    public static boolean isCnNew(int dfId) {
+        if (!CN_NEW_IDS.isEmpty()) return CN_NEW_IDS.contains(dfId);
+        Song s = BY_DF_ID.get(dfId);
+        return s != null && s.isNew;
+    }
+
+    public static String cnFrom(int dfId) {
+        String f = CN_FROM.get(dfId);
+        if (f != null) return f;
+        Song s = BY_DF_ID.get(dfId);
+        return s != null ? s.version : "";
+    }
+
+    public static synchronized void updateCnMetaFromMusicData(JSONArray arr) {
+        if (arr == null || arr.length() == 0) return;
+        Set<Integer> newIds = new HashSet<>();
+        Map<Integer, String> fromMap = new HashMap<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            int id = -1;
+            try { id = Integer.parseInt(o.optString("id")); } catch (Exception ignore) {}
+            if (id <= 0) continue;
+            JSONObject bi = o.optJSONObject("basic_info");
+            if (bi != null) {
+                if (bi.optBoolean("is_new", false)) newIds.add(id);
+                String fr = bi.optString("from", "");
+                if (!fr.isEmpty()) fromMap.put(id, fr);
+            }
+        }
+        if (!newIds.isEmpty()) {
+            CN_NEW_IDS.clear();
+            CN_NEW_IDS.addAll(newIds);
+        }
+        if (!fromMap.isEmpty()) {
+            CN_FROM.putAll(fromMap);
+        }
+    }
+
+    public static int tagGroupOf(int tagId) {
+        for (TagInfo t : TAGS) if (t.id == tagId) return t.group;
+        return -1;
+    }
+    public static String groupName(int gid) {
+        for (TagGroup g : TAG_GROUPS) if (g.id == gid) return g.name;
+        return "";
+    }
+}
