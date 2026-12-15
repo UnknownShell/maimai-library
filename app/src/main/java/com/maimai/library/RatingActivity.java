@@ -285,11 +285,14 @@ public class RatingActivity extends Activity implements
             public void onClick(View v) { startActivity(new Intent(RatingActivity.this, FinaleToDxActivity.class)); }
         });
 
-        // Row 4: 开启代理 + 传分帮助 (MD3 PrimaryContainer '?' tonal button)
+        // Row 4: 开启代理 + 日志 + 传分帮助
         LinearLayout r4 = new LinearLayout(this);
         r4.setOrientation(LinearLayout.HORIZONTAL);
         r4.setGravity(Gravity.CENTER_VERTICAL);
         proberProxyBtn = UiTheme.makeBtn(this, "开启代理（微信传分）", true);
+        TextView logBtn = UiTheme.makeBtn(this, "日志", false);
+        logBtn.setTextSize(12.5f);
+        logBtn.setPadding(dp(12), dp(10), dp(12), dp(10));
         TextView helpBtn = new TextView(this);
         helpBtn.setText("?");
         helpBtn.setGravity(Gravity.CENTER);
@@ -299,14 +302,20 @@ public class RatingActivity extends Activity implements
         helpBtn.setBackground(UiTheme.primaryContainerBg(this, 20));
         helpBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
         LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams pLog = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pLog.leftMargin = dp(6);
         LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(dp(42), ViewGroup.LayoutParams.WRAP_CONTENT);
-        p2.leftMargin = dp(8);
+        p2.leftMargin = dp(6);
         r4.addView(proberProxyBtn, p1);
+        r4.addView(logBtn, pLog);
         r4.addView(helpBtn, p2);
         card.addView(r4, topMarginLp(8));
 
         proberProxyBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { onToggleProxy(); }
+        });
+        logBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showLogDialog(); }
         });
         helpBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { showHelpDialog(); }
@@ -422,6 +431,13 @@ public class RatingActivity extends Activity implements
             public void onClick(View v) { onToggleChuniProxy(); }
         });
 
+        TextView cLogBtn = UiTheme.makeBtn(this, "日志", false);
+        cLogBtn.setTextSize(12.5f);
+        cLogBtn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        cLogBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showLogDialog(); }
+        });
+
         TextView cHelpBtn = new TextView(this);
         cHelpBtn.setText("?");
         cHelpBtn.setGravity(Gravity.CENTER);
@@ -435,9 +451,12 @@ public class RatingActivity extends Activity implements
         });
 
         LinearLayout.LayoutParams cp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams cpLog = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cpLog.leftMargin = dp(6);
         LinearLayout.LayoutParams cp2 = new LinearLayout.LayoutParams(dp(42), ViewGroup.LayoutParams.WRAP_CONTENT);
-        cp2.leftMargin = dp(8);
+        cp2.leftMargin = dp(6);
         actionRow.addView(chuniProxyBtn, cp1);
+        actionRow.addView(cLogBtn, cpLog);
         actionRow.addView(cHelpBtn, cp2);
         card.addView(actionRow, topMarginLp(12));
 
@@ -885,7 +904,7 @@ public class RatingActivity extends Activity implements
                 + "②. 在微信任意聊天窗口（如文件传输助手）粘贴发送并点击打开该链接\n\n"
                 + "③. 等待网页提示「登录信息已获取」后返回 App，即可自动串行抓取 CHUNITHM-NET 成绩及玩家资料并上传至落雪\n\n"
                 + "多开 / 分身微信打不开链接？\n"
-                + "• Android 分身应用处于独立用户空间，系统可能隔离主空间的本地代理或限制 127.0.0.2：请优先使用原版微信，或在「查看日志」中点击「复制备用链接」(127.0.0.1) 粘贴打开；若仍无响应，请在系统分身设置中开启“共享 VPN”或将本 App 一并双开后在双开空间内使用。";
+                + "• 若在系统双开/分身微信打不开 127.0.0.2，请先点页面「日志 -> 复制双开专用链接」（走 VPN 隧道，不依赖跨用户回环），或尝试「复制 127.0.0.1」；若分身完全未走主空间 VPN，请使用原版微信或将本 App 一并双开。";
         UiTheme.showGlassMessage(this, "中二传分帮助", msg, "知道了");
     }
 
@@ -924,8 +943,12 @@ public class RatingActivity extends Activity implements
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText("copyText", link));
         }
+        if (proxyStatusGroup != null) proxyStatusGroup.setVisibility(View.VISIBLE);
+        if (chuniProxyStatusGroup != null) chuniProxyStatusGroup.setVisibility(View.VISIBLE);
+        if (proxyIndicator != null) proxyIndicator.setVisibility(View.INVISIBLE);
+        if (chuniProxyIndicator != null) chuniProxyIndicator.setVisibility(View.INVISIBLE);
         appendProxyLog("代理已启动，链接已复制: " + link);
-        Toast.makeText(this, "已复制链接，请在微信中粘贴并打开", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "已复制链接，请在微信中粘贴并打开；双开打不开请点「日志」复制双开链接", Toast.LENGTH_LONG).show();
     }
 
     private void openWechat() {
@@ -952,6 +975,8 @@ public class RatingActivity extends Activity implements
     }
 
     @Override public void onLogReceived(String logString) {
+        if (proxyStatusGroup != null) proxyStatusGroup.setVisibility(View.VISIBLE);
+        if (chuniProxyStatusGroup != null) chuniProxyStatusGroup.setVisibility(View.VISIBLE);
         appendProxyLog(logString);
     }
 
@@ -1002,19 +1027,36 @@ public class RatingActivity extends Activity implements
                 + "③. 点击该链接，等待网页提示“登录信息已获取”后，返回 App 即可\n\n"
                 + "④. App 会按设置中勾选的难度与目标平台自动抓取成绩：水鱼端提交至 pageparser，落雪端自动同步玩家信息、最近游玩及各难度页面至 /api/v0/user/maimai/player/html（及 scores 接口）\n\n"
                 + "多开 / 分身微信打不开链接？\n"
-                + "• 部分系统对分身应用隔离主空间的 VPN / 127.0.0.2：可先点「查看日志 -> 复制备用链接」(127.0.0.1) 在分身微信尝试；若仍无法打开，建议改用原版微信，或在系统设置允许分身共享 VPN / 将本 App 双开后使用。";
+                + "• 若在分身微信打不开 127.0.0.2，请先点「日志 -> 复制双开专用链接」（经 VPN 隧道捕获，无需跨用户访问本地回环）或「复制 127.0.0.1」；若仍无法响应，建议改用原版微信或将本 App 双开使用。";
         UiTheme.showGlassMessage(this, "传分帮助", msg, "知道了");
     }
 
     private void showLogDialog() {
-        logDialogTextView = new TextView(this);
-        logDialogTextView.setText(proxyLogBuf.length() == 0 ? "暂无日志" : proxyLogBuf.toString());
-        logDialogTextView.setTextColor(0xFF23304A);
-        logDialogTextView.setTextSize(12.5f);
-        logDialogTextView.setMinHeight(dp(180));
-        UiTheme.showGlassDialog(this, "传分日志", logDialogTextView, "复制备用链接", new Runnable() {
-            @Override
-            public void run() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        TextView copyDualBtn = UiTheme.makeBtn(this, "复制双开专用链接", false);
+        copyDualBtn.setTextSize(11.5f);
+        copyDualBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
+        copyDualBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String dual = "http://tgk-wcaime.wahlap.com/wc_auth/start?r=" + System.currentTimeMillis();
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("copyText", dual));
+                }
+                Toast.makeText(RatingActivity.this, "已复制双开链接 (wahlap 隧道)", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        TextView copyAltBtn = UiTheme.makeBtn(this, "复制 127.0.0.1", false);
+        copyAltBtn.setTextSize(11.5f);
+        copyAltBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
+        copyAltBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
                 String alt = "http://127.0.0.1:" + HttpServerService.AUTH_PORT + "/auth?r=" + System.currentTimeMillis();
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) {
@@ -1022,7 +1064,23 @@ public class RatingActivity extends Activity implements
                 }
                 Toast.makeText(RatingActivity.this, "已复制 127.0.0.1 备用链接", Toast.LENGTH_SHORT).show();
             }
-        }, "关闭");
+        });
+
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f);
+        LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        b2.leftMargin = dp(8);
+        btnRow.addView(copyDualBtn, b1);
+        btnRow.addView(copyAltBtn, b2);
+        wrap.addView(btnRow);
+
+        logDialogTextView = new TextView(this);
+        logDialogTextView.setText(proxyLogBuf.length() == 0 ? "暂无日志（点击「开启代理」后将在此实时显示状态）" : proxyLogBuf.toString());
+        logDialogTextView.setTextColor(0xFF23304A);
+        logDialogTextView.setTextSize(12.5f);
+        logDialogTextView.setMinHeight(dp(180));
+        wrap.addView(logDialogTextView, topMarginLp(10));
+
+        UiTheme.showGlassDialog(this, "传分日志", wrap, "关闭", null, null);
     }
 
     private void showProberSettingsDialog() {

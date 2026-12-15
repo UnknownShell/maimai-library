@@ -98,14 +98,16 @@ public class TcpProxyServer implements Runnable {
         short portKey = (short) localChannel.socket().getPort();
         NatSession session = NatSessionManager.getSession(portKey);
         if (session != null) {
-            if (ProxyConfig.Instance.needProxy(session.RemoteIP)) {
+            int remotePort = session.RemotePort & 0xFFFF;
+            if ((ProxyConfig.Instance.needProxy(session.RemoteIP) || ProxyConfig.Instance.needProxy(session.RemoteHost))
+                    && session.RemoteHost != null && !session.RemoteHost.isEmpty()) {
                 if (ProxyConfig.IS_DEBUG)
                     Log.d(Constant.TAG, String.format("%d/%d:[PROXY] %s=>%s:%d", NatSessionManager.getSessionCount(),
                             Tunnel.SessionCount, session.RemoteHost,
-                            CommonMethods.ipIntToString(session.RemoteIP), session.RemotePort & 0xFFFF));
-                return InetSocketAddress.createUnresolved(session.RemoteHost, session.RemotePort & 0xFFFF);
+                            CommonMethods.ipIntToString(session.RemoteIP), remotePort));
+                return InetSocketAddress.createUnresolved(session.RemoteHost, remotePort);
             } else {
-                return new InetSocketAddress(localChannel.socket().getInetAddress(), session.RemotePort & 0xFFFF);
+                return new InetSocketAddress(CommonMethods.ipIntToInet4Address(session.RemoteIP), remotePort);
             }
         }
         return null;

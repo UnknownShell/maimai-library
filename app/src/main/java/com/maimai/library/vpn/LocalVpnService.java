@@ -296,6 +296,8 @@ public class LocalVpnService extends VpnService implements Runnable {
         LOCAL_IP = CommonMethods.ipStringToInt(ipAddress.Address);
 
         builder.addAddress(ipAddress.Address, ipAddress.PrefixLength);
+        builder.addDnsServer("119.29.29.29");
+        builder.addDnsServer("223.5.5.5");
 
         if (m_Blacklist == null) {
             m_Blacklist = getResources().getStringArray(R.array.black_list);

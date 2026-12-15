@@ -137,30 +137,38 @@ public class HttpServerService extends Service {
                 }
                 if (isAuth) {
                     if ("/auth".equals(path)) {
-                        CrawlerCaller.writeLog("收到微信链接访问 /auth，正在获取 OAuth 授权地址...");
-                        String url = CrawlerCaller.getWechatAuthUrl();
-                        if (url == null) {
-                            CrawlerCaller.writeLog("获取微信 OAuth 地址失败（请检查网络连接）");
-                            writeResp(os, "400 Bad Request", "text/html; charset=UTF-8", null, "");
-                        } else {
-                            CrawlerCaller.writeLog("已重定向微信至登录授权页面");
-                            String extra = "Cache-Control: no-cache, no-store, must-revalidate\r\n"
-                                    + "Pragma: no-cache\r\nExpires: 0\r\n";
-                            writeResp(os, "302 Found", "text/html; charset=UTF-8", url, extra);
-                        }
+                        serveOAuthRedirect(os, "收到微信链接访问 /auth，正在获取 OAuth 授权地址...");
                     } else {
                         CrawlerCaller.writeLog("收到初始链接访问 (" + path + ")，跳转本地 /auth...");
                         String loc = "http://127.0.0.1:" + AUTH_PORT + "/auth?random=" + System.currentTimeMillis();
                         writeResp(os, "302 Found", "text/html; charset=UTF-8", loc, "");
                     }
                 } else {
-                    CrawlerCaller.writeLog("微信授权完成并命中本地回调页");
-                    String html = "<html><meta charset=\"utf-8\"><body><h1>登录信息已获取,可关闭该窗口并请切回到更新器等待分数上传!</h1></body></html>"
-                            + "<script>alert('登录信息已获取,请切回到更新器等待分数上传!');</script>";
-                    writeResp(os, "202 Accepted", "text/html; charset=UTF-8", null, html);
+                    if (path != null && path.startsWith("/wc_auth/start")) {
+                        serveOAuthRedirect(os, "收到双开隧道链接访问 (" + path + ")，正在获取 OAuth 授权地址...");
+                    } else {
+                        CrawlerCaller.writeLog("微信授权完成并命中本地回调页");
+                        String html = "<html><meta charset=\"utf-8\"><body><h1>登录信息已获取,可关闭该窗口并请切回到更新器等待分数上传!</h1></body></html>"
+                                + "<script>alert('登录信息已获取,请切回到更新器等待分数上传!');</script>";
+                        writeResp(os, "202 Accepted", "text/html; charset=UTF-8", null, html);
+                    }
                 }
             } catch (Exception e) {
                 Log.d(TAG, "Socket handle error: " + e.getMessage());
+            }
+        }
+
+        private void serveOAuthRedirect(OutputStream os, String hitLog) throws IOException {
+            CrawlerCaller.writeLog(hitLog);
+            String url = CrawlerCaller.getWechatAuthUrl();
+            if (url == null) {
+                CrawlerCaller.writeLog("获取微信 OAuth 地址失败（请检查网络连接）");
+                writeResp(os, "400 Bad Request", "text/html; charset=UTF-8", null, "");
+            } else {
+                CrawlerCaller.writeLog("已重定向微信至登录授权页面");
+                String extra = "Cache-Control: no-cache, no-store, must-revalidate\r\n"
+                        + "Pragma: no-cache\r\nExpires: 0\r\n";
+                writeResp(os, "302 Found", "text/html; charset=UTF-8", url, extra);
             }
         }
 

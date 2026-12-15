@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
 
     static final int BG = 0xFF0E1119, CARD = 0xFF1A2138, LINE = 0xFF2B3554,
             TEXT = 0xFFE8ECF7, MUTED = 0xFF93A0C0, ACCENT = 0xFFFF5FA2, DIM = 0xFF68738F;
-    static final String VERSION_NAME = "1.0.6";
+    static final String VERSION_NAME = "1.0.7";
     private static final int REQ_BACKUP_EXPORT = 4301;
     private static final int REQ_BACKUP_IMPORT = 4302;
 

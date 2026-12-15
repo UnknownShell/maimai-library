@@ -111,12 +111,18 @@ public class ProxyConfig {
         }
     }
 
+    public static boolean isFakeIP(int ip) {
+        return (ip & FAKE_NETWORK_MASK) == FAKE_NETWORK_IP;
+    }
+
     public boolean needProxy(String host) {
-        return true;
+        if (host == null || host.isEmpty()) return false;
+        String lower = host.toLowerCase(Locale.ENGLISH).trim();
+        return "wahlap.com".equals(lower) || lower.endsWith(".wahlap.com");
     }
 
     public boolean needProxy(int ip) {
-        return true;
+        return isFakeIP(ip);
     }
 
     public class IPAddress {
