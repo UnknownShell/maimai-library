@@ -5,7 +5,9 @@ import android.content.Context;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 public class ProxyConfig {
     public static final ProxyConfig Instance = new ProxyConfig();
@@ -19,6 +21,7 @@ public class ProxyConfig {
     ArrayList<IPAddress> m_DnsList;
     ArrayList<Config> m_ProxyList;
     HashMap<String, Boolean> m_DomainMap;
+    private final Set<Integer> m_WahlapRealIps = new HashSet<>();
 
     int m_dns_ttl = 10;
     String m_welcome_info = Constant.TAG;
@@ -115,6 +118,18 @@ public class ProxyConfig {
         return (ip & FAKE_NETWORK_MASK) == FAKE_NETWORK_IP;
     }
 
+    public synchronized void clearWahlapIPs() {
+        m_WahlapRealIps.clear();
+    }
+
+    public synchronized void addWahlapIP(int ip) {
+        m_WahlapRealIps.add(ip);
+    }
+
+    public synchronized boolean isWahlapIP(int ip) {
+        return m_WahlapRealIps.contains(ip);
+    }
+
     public boolean needProxy(String host) {
         if (host == null || host.isEmpty()) return false;
         String lower = host.toLowerCase(Locale.ENGLISH).trim();
@@ -122,7 +137,7 @@ public class ProxyConfig {
     }
 
     public boolean needProxy(int ip) {
-        return isFakeIP(ip);
+        return isFakeIP(ip) || isWahlapIP(ip);
     }
 
     public class IPAddress {

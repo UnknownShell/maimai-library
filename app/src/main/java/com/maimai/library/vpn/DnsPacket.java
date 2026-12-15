@@ -14,7 +14,7 @@ public class DnsPacket {
     public static DnsPacket FromBytes(ByteBuffer buffer) {
         if (buffer.limit() < 12)
             return null;
-        if (buffer.limit() > 512)
+        if (buffer.limit() > 1500)
             return null;
 
         DnsPacket packet = new DnsPacket();
@@ -30,20 +30,26 @@ public class DnsPacket {
         packet.AResources = new Resource[packet.Header.AResourceCount];
         packet.EResources = new Resource[packet.Header.EResourceCount];
 
-        for (int i = 0; i < packet.Questions.length; i++) {
-            packet.Questions[i] = Question.FromBytes(buffer);
+        try {
+            for (int i = 0; i < packet.Questions.length; i++) {
+                packet.Questions[i] = Question.FromBytes(buffer);
+            }
+        } catch (Exception e) {
+            return null;
         }
 
-        for (int i = 0; i < packet.Resources.length; i++) {
-            packet.Resources[i] = Resource.FromBytes(buffer);
-        }
-
-        for (int i = 0; i < packet.AResources.length; i++) {
-            packet.AResources[i] = Resource.FromBytes(buffer);
-        }
-
-        for (int i = 0; i < packet.EResources.length; i++) {
-            packet.EResources[i] = Resource.FromBytes(buffer);
+        try {
+            for (int i = 0; i < packet.Resources.length; i++) {
+                packet.Resources[i] = Resource.FromBytes(buffer);
+            }
+            for (int i = 0; i < packet.AResources.length; i++) {
+                packet.AResources[i] = Resource.FromBytes(buffer);
+            }
+            for (int i = 0; i < packet.EResources.length; i++) {
+                packet.EResources[i] = Resource.FromBytes(buffer);
+            }
+        } catch (Exception ignore) {
+            // Keep Questions intact even if EDNS0/OPT trailing records vary
         }
 
         return packet;

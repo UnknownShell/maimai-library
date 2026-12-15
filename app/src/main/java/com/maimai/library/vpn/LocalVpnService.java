@@ -7,6 +7,9 @@ import android.content.SharedPreferences;
 import android.content.SharedPreferences.Editor;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.Handler;
@@ -21,7 +24,11 @@ import com.maimai.library.RatingActivity;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -286,8 +293,65 @@ public class LocalVpnService extends VpnService implements Runnable {
         }
     }
 
+    private InetAddress findActiveIpv4Dns() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) {
+                    Network active = cm.getActiveNetwork();
+                    if (active != null) {
+                        LinkProperties lp = cm.getLinkProperties(active);
+                        if (lp != null) {
+                            for (InetAddress dns : lp.getDnsServers()) {
+                                if (dns instanceof Inet4Address) {
+                                    byte[] b = dns.getAddress();
+                                    int ip = CommonMethods.readInt(b, 0);
+                                    if (!ProxyConfig.isFakeIP(ip)) {
+                                        return dns;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignore) {}
+        return null;
+    }
+
+    private List<String> resolveWahlapRealIps() {
+        List<String> out = new ArrayList<>();
+        ProxyConfig.Instance.clearWahlapIPs();
+        try {
+            InetAddress[] addrs = InetAddress.getAllByName("tgk-wcaime.wahlap.com");
+            if (addrs != null) {
+                for (InetAddress a : addrs) {
+                    if (a instanceof Inet4Address) {
+                        byte[] b = a.getAddress();
+                        if (b != null && b.length == 4) {
+                            int ipInt = CommonMethods.readInt(b, 0);
+                            if (!ProxyConfig.isFakeIP(ipInt)) {
+                                ProxyConfig.Instance.addWahlapIP(ipInt);
+                                out.add(a.getHostAddress());
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "resolveWahlapRealIps failed: " + e.getMessage());
+        }
+        return out;
+    }
+
     private ParcelFileDescriptor establishVPN() throws Exception {
         NatSessionManager.clearAllSessions();
+
+        InetAddress activeDns = findActiveIpv4Dns();
+        if (m_DnsProxy != null) {
+            m_DnsProxy.setUpstreamDns(activeDns);
+        }
+        List<String> wahlapIps = resolveWahlapRealIps();
 
         Builder builder = new Builder();
         builder.setMtu(ProxyConfig.Instance.getMTU());
@@ -296,20 +360,20 @@ public class LocalVpnService extends VpnService implements Runnable {
         LOCAL_IP = CommonMethods.ipStringToInt(ipAddress.Address);
 
         builder.addAddress(ipAddress.Address, ipAddress.PrefixLength);
-        builder.addDnsServer("119.29.29.29");
-        builder.addDnsServer("223.5.5.5");
+        String vpnDns = CommonMethods.ipIntToString(DnsProxy.VPN_DNS_IP);
+        builder.addDnsServer(vpnDns);
 
         if (m_Blacklist == null) {
             m_Blacklist = getResources().getStringArray(R.array.black_list);
         }
         ProxyConfig.Instance.resetDomain(m_Blacklist);
 
-        for (String routeAddress : getResources().getStringArray(R.array.bypass_private_route)) {
-            String[] addr = routeAddress.split("/");
-            builder.addRoute(addr[0], Integer.parseInt(addr[1]));
-        }
-
+        // Surgical VPN routing: capture ONLY FakeIP range (26.25.0.0/16, incl. 26.25.0.53 DNS)
+        // and tgk-wcaime.wahlap.com /32 host routes so all WeChat/QQ/internet traffic stays native.
         builder.addRoute(CommonMethods.ipIntToString(ProxyConfig.FAKE_NETWORK_IP), 16);
+        for (String wIp : wahlapIps) {
+            builder.addRoute(wIp, 32);
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             try {
@@ -326,6 +390,8 @@ public class LocalVpnService extends VpnService implements Runnable {
 
         ParcelFileDescriptor pfdDescriptor = builder.establish();
         onStatusChanged(ProxyConfig.Instance.getSessionName() + " connected", true);
+        writeLog("VPN 已就绪（仅接管 wahlap.com + DNS %s，上游=%s）",
+                vpnDns, activeDns != null ? activeDns.getHostAddress() : "223.5.5.5");
         return pfdDescriptor;
     }
 

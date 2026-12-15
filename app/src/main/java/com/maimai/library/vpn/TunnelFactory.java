@@ -16,22 +16,28 @@ public class TunnelFactory {
     }
 
     public static Tunnel createTunnelByConfig(InetSocketAddress destAddress, Selector selector) throws Exception {
-        Log.d(TAG, destAddress.getHostName() + ":" + destAddress.getPort());
-        if (destAddress.getAddress() != null)
-        {
-            Log.d(TAG, destAddress.getAddress().toString());
-        }
-            if (destAddress.getHostName().endsWith("wahlap.com") && destAddress.getPort() == 80) {
-                Log.d(TAG, "Request for wahlap.com caught");
-                return new HttpCapturerTunnel(
-                        new InetSocketAddress("127.0.0.1", HttpServerService.REDIRECT_PORT), selector);
-            } else {
-                if (destAddress.isUnresolved())
-                    return new RawTunnel(new InetSocketAddress(destAddress.getHostName(), destAddress.getPort()), selector);
-                else
-                    return new RawTunnel(destAddress, selector);
+        String host = destAddress.getHostString();
+        if (host == null) host = "";
+        Log.d(TAG, host + ":" + destAddress.getPort());
+        boolean isWahlap = host.endsWith("wahlap.com");
+        if (!isWahlap && destAddress.getAddress() != null) {
+            byte[] raw = destAddress.getAddress().getAddress();
+            if (raw != null && raw.length == 4) {
+                int ipInt = CommonMethods.readInt(raw, 0);
+                isWahlap = ProxyConfig.Instance.isWahlapIP(ipInt);
             }
         }
+        if (isWahlap && destAddress.getPort() == 80) {
+            Log.d(TAG, "Request for wahlap.com caught");
+            return new HttpCapturerTunnel(
+                    new InetSocketAddress("127.0.0.1", HttpServerService.REDIRECT_PORT), selector);
+        } else {
+            if (destAddress.isUnresolved())
+                return new RawTunnel(new InetSocketAddress(host, destAddress.getPort()), selector);
+            else
+                return new RawTunnel(destAddress, selector);
+        }
+    }
 
 
 }
