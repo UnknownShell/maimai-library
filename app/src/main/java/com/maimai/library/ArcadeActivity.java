@@ -496,7 +496,7 @@ public class ArcadeActivity extends Activity {
     private static String httpRequest(String urlStr, String method) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setRequestMethod(method);
-        conn.setRequestProperty("User-Agent", "maimai-library/1.0.5");
+        conn.setRequestProperty("User-Agent", "maimai-library/1.0.6");
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(12000);
         if ("POST".equals(method)) {

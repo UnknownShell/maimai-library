@@ -883,7 +883,9 @@ public class RatingActivity extends Activity implements
                 + "传分步骤：\n"
                 + "①. 点击「开启代理（中二微信传分 · 落雪）」，首次使用请允许 VPN 权限；App 会自动复制授权链接并跳转微信\n\n"
                 + "②. 在微信任意聊天窗口（如文件传输助手）粘贴发送并点击打开该链接\n\n"
-                + "③. 等待网页提示「登录信息已获取」后返回 App，即可自动串行抓取 CHUNITHM-NET 成绩及玩家资料并上传至落雪";
+                + "③. 等待网页提示「登录信息已获取」后返回 App，即可自动串行抓取 CHUNITHM-NET 成绩及玩家资料并上传至落雪\n\n"
+                + "多开 / 分身微信打不开链接？\n"
+                + "• Android 分身应用处于独立用户空间，系统可能隔离主空间的本地代理或限制 127.0.0.2：请优先使用原版微信，或在「查看日志」中点击「复制备用链接」(127.0.0.1) 粘贴打开；若仍无响应，请在系统分身设置中开启“共享 VPN”或将本 App 一并双开后在双开空间内使用。";
         UiTheme.showGlassMessage(this, "中二传分帮助", msg, "知道了");
     }
 
@@ -922,6 +924,7 @@ public class RatingActivity extends Activity implements
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText("copyText", link));
         }
+        appendProxyLog("代理已启动，链接已复制: " + link);
         Toast.makeText(this, "已复制链接，请在微信中粘贴并打开", Toast.LENGTH_SHORT).show();
     }
 
@@ -997,7 +1000,9 @@ public class RatingActivity extends Activity implements
                 + "①. 点击“开启代理”，App会自动开启本地代理（首次使用请同意 VPN 创建请求）、复制微信授权链接并跳转微信\n\n"
                 + "②. 在微信中将复制的链接发送至任意聊天窗口（如文件传输助手）\n\n"
                 + "③. 点击该链接，等待网页提示“登录信息已获取”后，返回 App 即可\n\n"
-                + "④. App 会按设置中勾选的难度与目标平台自动抓取成绩：水鱼端提交至 pageparser，落雪端自动同步玩家信息、最近游玩及各难度页面至 /api/v0/user/maimai/player/html（及 scores 接口）";
+                + "④. App 会按设置中勾选的难度与目标平台自动抓取成绩：水鱼端提交至 pageparser，落雪端自动同步玩家信息、最近游玩及各难度页面至 /api/v0/user/maimai/player/html（及 scores 接口）\n\n"
+                + "多开 / 分身微信打不开链接？\n"
+                + "• 部分系统对分身应用隔离主空间的 VPN / 127.0.0.2：可先点「查看日志 -> 复制备用链接」(127.0.0.1) 在分身微信尝试；若仍无法打开，建议改用原版微信，或在系统设置允许分身共享 VPN / 将本 App 双开后使用。";
         UiTheme.showGlassMessage(this, "传分帮助", msg, "知道了");
     }
 
@@ -1007,7 +1012,17 @@ public class RatingActivity extends Activity implements
         logDialogTextView.setTextColor(0xFF23304A);
         logDialogTextView.setTextSize(12.5f);
         logDialogTextView.setMinHeight(dp(180));
-        UiTheme.showGlassDialog(this, "传分日志", logDialogTextView, "关闭", null, null);
+        UiTheme.showGlassDialog(this, "传分日志", logDialogTextView, "复制备用链接", new Runnable() {
+            @Override
+            public void run() {
+                String alt = "http://127.0.0.1:" + HttpServerService.AUTH_PORT + "/auth?r=" + System.currentTimeMillis();
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("copyText", alt));
+                }
+                Toast.makeText(RatingActivity.this, "已复制 127.0.0.1 备用链接", Toast.LENGTH_SHORT).show();
+            }
+        }, "关闭");
     }
 
     private void showProberSettingsDialog() {

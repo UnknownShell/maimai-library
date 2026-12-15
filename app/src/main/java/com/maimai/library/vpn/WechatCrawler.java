@@ -8,7 +8,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.HttpCookie;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
@@ -21,6 +25,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -66,43 +72,67 @@ public class WechatCrawler {
             "/record/playlog"
     };
 
-    // Host -> (cookieName -> cookieValue)
-    private final Map<String, Map<String, String>> cookieStore = new HashMap<>();
+    private static final Pattern ERROR_CODE_PATTERN = Pattern.compile("错误码[:：\\s]*([0-9]+)");
+    private static final Pattern INPUT_TOKEN_PATTERN = Pattern.compile(
+            "<input[^>]*name=[\"']token[\"'][^>]*value=[\"']([^\"']*)[\"']",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern INPUT_TOKEN_REV_PATTERN = Pattern.compile(
+            "<input[^>]*value=[\"']([^\"']*)[\"'][^>]*name=[\"']token[\"']",
+            Pattern.CASE_INSENSITIVE);
 
-    private synchronized void saveCookies(String host, Map<String, List<String>> headers) {
-        if (headers == null || host == null) return;
-        Map<String, String> jar = cookieStore.get(host);
-        if (jar == null) {
-            jar = new HashMap<>();
-            cookieStore.put(host, jar);
-        }
-        for (Map.Entry<String, List<String>> e : headers.entrySet()) {
-            if (e.getKey() != null && e.getKey().equalsIgnoreCase("set-cookie") && e.getValue() != null) {
-                for (String sc : e.getValue()) {
-                    if (sc == null) continue;
-                    String kv = sc.split(";")[0].trim();
-                    int eq = kv.indexOf('=');
-                    if (eq > 0) {
-                        jar.put(kv.substring(0, eq).trim(), kv.substring(eq + 1).trim());
-                    }
-                }
-            }
+    // Full RFC-6265 CookieManager handles .wahlap.com domain cookies, paths, and deletions
+    private final CookieManager cookieManager = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+
+    private synchronized void saveCookies(URL u, Map<String, List<String>> headers) {
+        if (headers == null || u == null) return;
+        try {
+            URI uri = u.toURI();
+            // HttpURLConnection header keys can vary slightly in casing; CookieManager expects Set-Cookie
+            cookieManager.put(uri, headers);
+        } catch (Exception e) {
+            Log.w(TAG, "saveCookies failed for " + u, e);
         }
     }
 
-    private synchronized String loadCookieHeader(String host) {
-        Map<String, String> jar = cookieStore.get(host);
-        if (jar == null || jar.isEmpty()) return null;
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> e : jar.entrySet()) {
-            if (sb.length() > 0) sb.append("; ");
-            sb.append(e.getKey()).append("=").append(e.getValue());
+    private synchronized String loadCookieHeader(URL u) {
+        if (u == null) return null;
+        try {
+            Map<String, List<String>> out = cookieManager.get(u.toURI(), Collections.<String, List<String>>emptyMap());
+            List<String> cookies = out != null ? out.get("Cookie") : null;
+            if (cookies == null || cookies.isEmpty()) return null;
+            StringBuilder sb = new StringBuilder();
+            for (String c : cookies) {
+                if (c == null || c.isEmpty()) continue;
+                if (sb.length() > 0) sb.append("; ");
+                sb.append(c);
+            }
+            return sb.length() > 0 ? sb.toString() : null;
+        } catch (Exception e) {
+            Log.w(TAG, "loadCookieHeader failed for " + u, e);
+            return null;
         }
-        return sb.toString();
+    }
+
+    private synchronized void applyCookies(HttpURLConnection conn, URL u) {
+        String ck = loadCookieHeader(u);
+        if (ck != null && !ck.isEmpty()) {
+            conn.setRequestProperty("Cookie", ck);
+        }
     }
 
     private synchronized void clearCookies() {
-        cookieStore.clear();
+        cookieManager.getCookieStore().removeAll();
+    }
+
+    private synchronized String getCookieSummaryForHost(String hostSubstring) {
+        List<String> names = new ArrayList<>();
+        for (HttpCookie c : cookieManager.getCookieStore().getCookies()) {
+            String dom = c.getDomain() != null ? c.getDomain().toLowerCase() : "";
+            if (hostSubstring == null || dom.contains(hostSubstring.toLowerCase())) {
+                names.add(c.getName() + "@" + dom);
+            }
+        }
+        return names.toString();
     }
 
     private static String readBody(HttpURLConnection conn) throws IOException {
@@ -125,12 +155,51 @@ public class WechatCrawler {
         }
     }
 
-    private synchronized String getChuniFormToken() {
-        Map<String, String> jar = cookieStore.get("chunithm.wahlap.com");
-        if (jar == null || jar.isEmpty()) return null;
-        if (jar.containsKey("_t")) return jar.get("_t");
-        for (String v : jar.values()) {
-            if (v != null && !v.isEmpty()) return v;
+    private synchronized String getChuniCookieToken() {
+        try {
+            List<HttpCookie> cookies = cookieManager.getCookieStore().get(URI.create("https://chunithm.wahlap.com/mobile/record/musicGenre/"));
+            for (HttpCookie c : cookies) {
+                if ("_t".equals(c.getName()) && c.getValue() != null && !c.getValue().isEmpty()) {
+                    return c.getValue();
+                }
+            }
+            for (HttpCookie c : cookies) {
+                if (c.getValue() != null && !c.getValue().isEmpty() && !"userId".equals(c.getName())) {
+                    return c.getValue();
+                }
+            }
+        } catch (Exception ignore) {}
+        for (HttpCookie c : cookieManager.getCookieStore().getCookies()) {
+            if ("_t".equals(c.getName()) && c.getValue() != null && !c.getValue().isEmpty()) {
+                return c.getValue();
+            }
+        }
+        return null;
+    }
+
+    private static String extractChuniTokenFromHtml(String html) {
+        if (html == null || html.isEmpty()) return null;
+        Matcher m1 = INPUT_TOKEN_PATTERN.matcher(html);
+        if (m1.find()) return m1.group(1);
+        Matcher m2 = INPUT_TOKEN_REV_PATTERN.matcher(html);
+        if (m2.find()) return m2.group(1);
+        return null;
+    }
+
+    private static String extractWahlapError(String urlOrLoc, String body) {
+        if (urlOrLoc != null && (urlOrLoc.contains("/mobile/error") || urlOrLoc.contains("/error/"))) {
+            String code = "";
+            if (body != null) {
+                Matcher m = ERROR_CODE_PATTERN.matcher(body);
+                if (m.find()) code = "（错误码 " + m.group(1) + "）";
+            }
+            return "Wahlap 返回错误页" + code + " -> " + urlOrLoc;
+        }
+        if (body != null && body.length() < 12000) {
+            Matcher m = ERROR_CODE_PATTERN.matcher(body);
+            if (m.find()) {
+                return "Wahlap 页面报错（错误码 " + m.group(1) + "）";
+            }
         }
         return null;
     }
@@ -140,6 +209,7 @@ public class WechatCrawler {
     }
 
     public String getWechatAuthUrl(String game) throws IOException {
+        clearCookies();
         String targetGame = "chunithm".equals(game) ? "chunithm" : "maimai-dx";
         String current = "https://tgk-wcaime.wahlap.com/wc_auth/oauth/authorize/" + targetGame;
         for (int hop = 0; hop < 10; hop++) {
@@ -163,11 +233,10 @@ public class WechatCrawler {
                     conn.setRequestProperty("Accept-Encoding", "gzip, deflate");
                     conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7");
                 }
-                String ck = loadCookieHeader(u.getHost());
-                if (ck != null) conn.setRequestProperty("Cookie", ck);
+                applyCookies(conn, u);
 
                 int code = conn.getResponseCode();
-                saveCookies(u.getHost(), conn.getHeaderFields());
+                saveCookies(u, conn.getHeaderFields());
                 if (code >= 300 && code < 400) {
                     String loc = conn.getHeaderField("Location");
                     if (loc != null && !loc.isEmpty()) {
@@ -248,29 +317,46 @@ public class WechatCrawler {
         try {
             CrawlerCaller.startAuth();
             CrawlerCaller.writeLog("开始登录中二节奏 NET，请稍后...");
-            loginWechat(wechatAuthUrl);
-            CrawlerCaller.writeLog("中二节奏登录完成");
+            String landedUrl = loginWechat(wechatAuthUrl);
+            CrawlerCaller.writeLog("中二节奏登录完成（落点：" + landedUrl + "）");
+            CrawlerCaller.writeLog("Cookie 状态：" + getCookieSummaryForHost("wahlap.com"));
         } catch (Exception error) {
-            CrawlerCaller.writeLog("中二登录时出现错误:");
+            CrawlerCaller.writeLog("中二登录时出现错误: " + error.getMessage());
             CrawlerCaller.onError(error);
             return;
         }
 
         try {
+            // Warm up home/ and record/musicGenre/ so CHUNITHM-NET sets session & hidden form token
+            String chuniFormToken = null;
+            try {
+                fetchWahlapPage(CHUNI_BASE + "/home/", null, true);
+                String genreHtml = fetchWahlapPage(CHUNI_BASE + "/record/musicGenre/", CHUNI_BASE + "/home/", true);
+                chuniFormToken = extractChuniTokenFromHtml(genreHtml);
+            } catch (Exception warmErr) {
+                CrawlerCaller.writeLog("中二初始化页面警告：" + warmErr.getMessage());
+            }
+            if (chuniFormToken == null || chuniFormToken.isEmpty()) {
+                chuniFormToken = getChuniCookieToken();
+            }
+            if (chuniFormToken == null || chuniFormToken.isEmpty()) {
+                CrawlerCaller.writeLog("未获取到中二会话 token（请确认微信授权链接未过期且刚完成点击）");
+            }
+
             List<Integer> sorted = new ArrayList<>();
             if (difficulties != null) sorted.addAll(difficulties);
             Collections.sort(sorted);
 
             for (int diff : sorted) {
                 if (diff < 0 || diff >= CHUNI_GET_URLS.length) continue;
-                fetchAndUploadChuniSingle(cleanToken, diff, 1);
-                try { Thread.sleep(1200); } catch (InterruptedException ignore) {}
+                chuniFormToken = fetchAndUploadChuniSingle(cleanToken, diff, chuniFormToken, 1);
+                try { Thread.sleep(1000); } catch (InterruptedException ignore) {}
             }
 
             // Best-effort profile sync (home/playerData)
             try {
                 CrawlerCaller.writeLog("正在获取中二玩家资料 (home/playerData)...");
-                String profileHtml = fetchWahlapPage(CHUNI_BASE + "/home/playerData");
+                String profileHtml = fetchWahlapPage(CHUNI_BASE + "/home/playerData", CHUNI_BASE + "/home/", true);
                 if (profileHtml.length() >= 200) {
                     String msg = LxnsApi.uploadChunithmHtml(cleanToken, profileHtml);
                     CrawlerCaller.writeLog("落雪中二玩家资料" + msg);
@@ -284,41 +370,61 @@ public class WechatCrawler {
             CrawlerCaller.writeLog("中二节奏数据上传落雪完成");
             CrawlerCaller.finishUpdate();
         } catch (Exception error) {
-            CrawlerCaller.writeLog("中二节奏数据更新时出现错误:");
+            CrawlerCaller.writeLog("中二节奏数据更新时出现错误: " + error.getMessage());
             CrawlerCaller.onError(error);
         }
     }
 
-    private void fetchAndUploadChuniSingle(String lxnsToken, int diff, int retryCount) {
+    private String refreshChuniFormToken() {
+        try {
+            String genreHtml = fetchWahlapPage(CHUNI_BASE + "/record/musicGenre/", CHUNI_BASE + "/home/", true);
+            String htmlToken = extractChuniTokenFromHtml(genreHtml);
+            if (htmlToken != null && !htmlToken.isEmpty()) return htmlToken;
+        } catch (Exception ignore) {}
+        return getChuniCookieToken();
+    }
+
+    private String fetchAndUploadChuniSingle(String lxnsToken, int diff, String formToken, int retryCount) {
         String label = CHUNI_DIFF_NAMES[diff];
         CrawlerCaller.writeLog("开始获取中二 " + label + " 数据 (落雪)");
+        String activeToken = formToken;
         try {
+            String html = null;
             if (diff < 5) {
-                String token = getChuniFormToken();
-                postChuniGenreFilter(CHUNI_BASE + CHUNI_POST_URLS[diff], token);
+                if (activeToken == null || activeToken.isEmpty() || retryCount > 1) {
+                    String refreshed = refreshChuniFormToken();
+                    if (refreshed != null && !refreshed.isEmpty()) activeToken = refreshed;
+                }
+                html = postChuniGenreFilter(CHUNI_BASE + CHUNI_POST_URLS[diff], activeToken);
             }
-            String html = fetchWahlapPage(CHUNI_BASE + CHUNI_GET_URLS[diff]);
+            if (html == null || html.length() < 200) {
+                String referer = diff < 5 ? (CHUNI_BASE + "/record/musicGenre/") : (CHUNI_BASE + "/home/");
+                html = fetchWahlapPage(CHUNI_BASE + CHUNI_GET_URLS[diff], referer, true);
+            }
             if (html.length() < 200) {
                 CrawlerCaller.writeLog("中二 " + label + " 页面内容异常，已跳过（请确认在微信中打开链接完成授权）");
-                return;
+                return activeToken;
             }
             CrawlerCaller.writeLog("中二 " + label + " 页面已获取（" + html.length() + " 字节），正在上传落雪...");
             String msg = LxnsApi.uploadChunithmHtml(lxnsToken, html);
             CrawlerCaller.writeLog("落雪中二 " + label + "：" + msg);
+            return activeToken;
         } catch (Exception e) {
             String em = e.getMessage() == null ? "" : e.getMessage();
             CrawlerCaller.writeLog("落雪中二 " + label + " 出错: " + em);
             boolean fatal = em.contains("401") || em.contains("无效") || em.contains("绑定玩家");
-            if (!fatal && retryCount < MAX_RETRY_COUNT) {
+            int maxTries = (em.contains("/error") || em.contains("错误码")) ? 2 : MAX_RETRY_COUNT;
+            if (!fatal && retryCount < maxTries) {
                 CrawlerCaller.writeLog("落雪中二 " + label + " 第 " + retryCount + " 次重试");
-                fetchAndUploadChuniSingle(lxnsToken, diff, retryCount + 1);
+                return fetchAndUploadChuniSingle(lxnsToken, diff, activeToken, retryCount + 1);
             } else {
                 CrawlerCaller.writeLog("中二 " + label + " 上传失败！");
+                return activeToken;
             }
         }
     }
 
-    private void postChuniGenreFilter(String urlStr, String formToken) throws IOException {
+    private String postChuniGenreFilter(String urlStr, String formToken) throws IOException {
         HttpURLConnection conn = null;
         try {
             URL u = new URL(urlStr);
@@ -330,10 +436,13 @@ public class WechatCrawler {
             conn.setDoOutput(true);
             conn.setRequestProperty("Cache-Control", "no-cache");
             conn.setRequestProperty("User-Agent", WX_WINDOWS_UA);
+            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
             conn.setRequestProperty("Accept-Encoding", "gzip, deflate");
+            conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7");
             conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-            String ck = loadCookieHeader(u.getHost());
-            if (ck != null) conn.setRequestProperty("Cookie", ck);
+            conn.setRequestProperty("Origin", "https://chunithm.wahlap.com");
+            conn.setRequestProperty("Referer", CHUNI_BASE + "/record/musicGenre/");
+            applyCookies(conn, u);
 
             String body = "genre=99" + (formToken != null && !formToken.isEmpty()
                     ? "&token=" + URLEncoder.encode(formToken, "UTF-8") : "");
@@ -342,20 +451,39 @@ public class WechatCrawler {
                 os.write(bytes);
                 os.flush();
             }
-            conn.getResponseCode();
-            saveCookies(u.getHost(), conn.getHeaderFields());
-            readBody(conn);
+            int code = conn.getResponseCode();
+            saveCookies(u, conn.getHeaderFields());
+            String loc = conn.getHeaderField("Location");
+            String respBody = readBody(conn);
+
+            if (code >= 300 && code < 400 && loc != null && !loc.isEmpty()) {
+                String next = new URL(u, loc).toString();
+                String err = extractWahlapError(next, null);
+                if (err != null) {
+                    throw new IOException(err);
+                }
+                return fetchWahlapPage(next, CHUNI_BASE + "/record/musicGenre/", true);
+            }
+            if (code >= 400) {
+                throw new IOException("筛选提交失败 HTTP " + code);
+            }
+            String err = extractWahlapError(urlStr, respBody);
+            if (err != null) {
+                throw new IOException(err);
+            }
+            return respBody;
         } finally {
             if (conn != null) conn.disconnect();
         }
     }
 
-    private void loginWechat(String wechatAuthUrl) throws Exception {
+    private String loginWechat(String wechatAuthUrl) throws Exception {
         String current = wechatAuthUrl;
+        String referer = null;
         int lastCode = 200;
-        String pendingLocation = null;
+        String lastBody = "";
 
-        for (int hop = 0; hop < 10; hop++) {
+        for (int hop = 0; hop < 12; hop++) {
             URL u = new URL(current);
             HttpURLConnection conn = (HttpURLConnection) u.openConnection();
             try {
@@ -370,13 +498,13 @@ public class WechatCrawler {
                 conn.setRequestProperty("Accept-Encoding", "gzip, deflate");
                 conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7");
                 conn.setRequestProperty("Cache-Control", "no-cache");
-                String ck = loadCookieHeader(u.getHost());
-                if (ck != null) conn.setRequestProperty("Cookie", ck);
+                if (referer != null) conn.setRequestProperty("Referer", referer);
+                applyCookies(conn, u);
 
                 lastCode = conn.getResponseCode();
-                saveCookies(u.getHost(), conn.getHeaderFields());
-                pendingLocation = conn.getHeaderField("Location");
-                readBody(conn);
+                saveCookies(u, conn.getHeaderFields());
+                String pendingLocation = conn.getHeaderField("Location");
+                lastBody = readBody(conn);
 
                 if (lastCode >= 300 && lastCode < 400 && pendingLocation != null && !pendingLocation.isEmpty()) {
                     String next = new URL(u, pendingLocation).toString();
@@ -384,6 +512,7 @@ public class WechatCrawler {
                     if (next.contains("127.0.0.1") || next.contains("localhost")) {
                         break;
                     }
+                    referer = current;
                     current = next;
                     continue;
                 }
@@ -394,11 +523,14 @@ public class WechatCrawler {
         }
 
         CrawlerCaller.writeLog(String.valueOf(lastCode));
-        if (lastCode >= 400) {
-            Exception ex = new Exception("登陆时出现错误，请重试！");
-            CrawlerCaller.onError(ex);
-            throw ex;
+        String err = extractWahlapError(current, lastBody);
+        if (err != null) {
+            throw new Exception("登录失败：" + err);
         }
+        if (lastCode >= 400) {
+            throw new Exception("登陆时出现错误 HTTP " + lastCode + "，请重试！");
+        }
+        return current;
     }
 
     private void uploadLxnsExtraPages(String lxnsToken) {
@@ -419,31 +551,56 @@ public class WechatCrawler {
     }
 
     private String fetchWahlapPage(String urlStr) throws IOException {
-        HttpURLConnection conn = null;
-        try {
-            URL u = new URL(urlStr);
-            conn = (HttpURLConnection) u.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(120000);
-            conn.setReadTimeout(120000);
-            conn.setInstanceFollowRedirects(false);
-            conn.setRequestProperty("Cache-Control", "no-cache");
-            conn.setRequestProperty("User-Agent", WX_WINDOWS_UA);
-            conn.setRequestProperty("Accept-Encoding", "gzip, deflate");
-            String ck = loadCookieHeader(u.getHost());
-            if (ck != null) conn.setRequestProperty("Cookie", ck);
+        return fetchWahlapPage(urlStr, null, false);
+    }
 
-            int code = conn.getResponseCode();
-            saveCookies(u.getHost(), conn.getHeaderFields());
-            String body = readBody(conn);
-            if (code >= 300) {
-                String loc = conn.getHeaderField("Location");
-                throw new IOException("会话异常或重定向 HTTP " + code + (loc != null ? " -> " + loc : ""));
+    private String fetchWahlapPage(String urlStr, String initialReferer, boolean followSafeRedirects) throws IOException {
+        String current = urlStr;
+        String referer = initialReferer;
+        for (int hop = 0; hop < 6; hop++) {
+            HttpURLConnection conn = null;
+            try {
+                URL u = new URL(current);
+                conn = (HttpURLConnection) u.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(120000);
+                conn.setReadTimeout(120000);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("Cache-Control", "no-cache");
+                conn.setRequestProperty("User-Agent", WX_WINDOWS_UA);
+                conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+                conn.setRequestProperty("Accept-Encoding", "gzip, deflate");
+                conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7");
+                if (referer != null) conn.setRequestProperty("Referer", referer);
+                applyCookies(conn, u);
+
+                int code = conn.getResponseCode();
+                saveCookies(u, conn.getHeaderFields());
+                String body = readBody(conn);
+                if (code >= 300) {
+                    String loc = conn.getHeaderField("Location");
+                    String next = (loc != null && !loc.isEmpty()) ? new URL(u, loc).toString() : null;
+                    String err = extractWahlapError(next != null ? next : current, null);
+                    if (err != null) {
+                        throw new IOException(err);
+                    }
+                    if (followSafeRedirects && code < 400 && next != null && !next.contains("open.weixin.qq.com")) {
+                        referer = current;
+                        current = next;
+                        continue;
+                    }
+                    throw new IOException("会话异常或重定向 HTTP " + code + (loc != null ? " -> " + loc : ""));
+                }
+                String err = extractWahlapError(current, body);
+                if (err != null) {
+                    throw new IOException(err);
+                }
+                return body;
+            } finally {
+                if (conn != null) conn.disconnect();
             }
-            return body;
-        } finally {
-            if (conn != null) conn.disconnect();
         }
+        throw new IOException("重定向次数过多 -> " + current);
     }
 
     private void fetchAndUploadAll(final String username, final String password, final boolean doDf,

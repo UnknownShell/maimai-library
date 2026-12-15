@@ -35,12 +35,13 @@ public class HttpHostHeaderParser {
         String requestLine = headerLines[0];
         if (requestLine.startsWith("GET") || requestLine.startsWith("POST") || requestLine.startsWith("HEAD") || requestLine.startsWith("OPTIONS")) {
             for (int i = 1; i < headerLines.length; i++) {
-                String[] nameValueStrings = headerLines[i].split(":");
+                String[] nameValueStrings = headerLines[i].split(":", 2);
                 if (nameValueStrings.length == 2) {
                     String name = nameValueStrings[0].toLowerCase(Locale.ENGLISH).trim();
                     String value = nameValueStrings[1].trim();
                     if ("host".equals(name)) {
-                        return value;
+                        int portIdx = value.indexOf(':');
+                        return portIdx > 0 ? value.substring(0, portIdx) : value;
                     }
                 }
             }

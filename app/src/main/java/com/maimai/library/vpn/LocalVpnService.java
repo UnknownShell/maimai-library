@@ -90,8 +90,10 @@ public class LocalVpnService extends VpnService implements Runnable {
     public int onStartCommand(Intent intent, int flags, int startId) {
         super.onStartCommand(intent, flags, startId);
         IsRunning = true;
-        m_VPNThread = new Thread(this, "VPNServiceThread");
-        m_VPNThread.start();
+        if (m_VPNThread == null || !m_VPNThread.isAlive()) {
+            m_VPNThread = new Thread(this, "VPNServiceThread");
+            m_VPNThread.start();
+        }
         return START_NOT_STICKY;
     }
 
@@ -306,6 +308,12 @@ public class LocalVpnService extends VpnService implements Runnable {
         }
 
         builder.addRoute(CommonMethods.ipIntToString(ProxyConfig.FAKE_NETWORK_IP), 16);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            try {
+                builder.addDisallowedApplication(getPackageName());
+            } catch (Exception ignore) {}
+        }
 
         Intent intent = new Intent(this, RatingActivity.class);
         int piFlags = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
