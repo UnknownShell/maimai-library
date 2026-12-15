@@ -32,6 +32,8 @@ import java.util.Map;
 public class DetailActivity extends Activity {
 
     private final Map<String, ProberRecord> userRecordMap = new HashMap<>();
+    private Map<Integer, List<DetailTools.ChartStat>> chartStatsMap;
+    private final List<Runnable> statBinders = new ArrayList<>();
 
     private int dp(float v) { return UiTheme.dp(this, v); }
 
@@ -181,6 +183,34 @@ public class DetailActivity extends Activity {
         content.addView(hero, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // 1.5) Quick Tools bar (Bilibili Video Search + LXNS Collections)
+        LinearLayout toolsRow = new LinearLayout(this);
+        toolsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        trlp.topMargin = dp(10);
+
+        TextView biliBtn = UiTheme.makeBtn(this, "▶ 跳转 B站 查看视频", true);
+        biliBtn.setTextSize(12.5f);
+        biliBtn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        biliBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { DetailTools.openBilibiliSearch(DetailActivity.this, s.title); }
+        });
+
+        TextView colBtn = UiTheme.makeOutlinedBtn(this, "查看曲目收藏品");
+        colBtn.setTextSize(12.5f);
+        colBtn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        colBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { DetailTools.showCollectionDialog(DetailActivity.this, s); }
+        });
+
+        LinearLayout.LayoutParams tbl1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f);
+        LinearLayout.LayoutParams tbl2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f);
+        tbl2.leftMargin = dp(8);
+        toolsRow.addView(biliBtn, tbl1);
+        toolsRow.addView(colBtn, tbl2);
+        content.addView(toolsRow, trlp);
+
         // 2) Aliases section (directly expanded MD3 card with clickable AssistChips + ReiUnion online aliases)
         final List<String> aliases = new ArrayList<>(s.aliases);
         for (String a : s.acronyms) if (!aliases.contains(a)) aliases.add(a);
@@ -254,10 +284,18 @@ public class DetailActivity extends Activity {
         content.addView(shHdr, shlp);
 
         for (Model.Sheet sh : s.sheets) {
-            content.addView(sheetCard(sh));
+            content.addView(sheetCard(s, sh));
         }
 
         setContentView(shell.frame);
+
+        DetailTools.fetchChartStatsAsync(this, new DetailTools.ChartStatsCallback() {
+            public void onReady(Map<Integer, List<DetailTools.ChartStat>> map) {
+                if (isFinishing() || isDestroyed() || map == null) return;
+                chartStatsMap = map;
+                for (Runnable r : statBinders) r.run();
+            }
+        });
 
         if (warm == null) {
             ProberPrefs.loadCachedRecordMapAsync(this, new ProberPrefs.RecordMapCallback() {
@@ -265,13 +303,14 @@ public class DetailActivity extends Activity {
                     if (isFinishing() || bestByChartKey == null || bestByChartKey.isEmpty()) return;
                     userRecordMap.clear();
                     userRecordMap.putAll(bestByChartKey);
+                    statBinders.clear();
                     int shIdx = content.indexOfChild(shHdr);
                     if (shIdx >= 0) {
                         while (content.getChildCount() > shIdx + 1) {
                             content.removeViewAt(content.getChildCount() - 1);
                         }
                         for (Model.Sheet sh : s.sheets) {
-                            content.addView(sheetCard(sh));
+                            content.addView(sheetCard(s, sh));
                         }
                     }
                 }
@@ -296,7 +335,7 @@ public class DetailActivity extends Activity {
         Toast.makeText(this, "已复制" + label + "：" + text, Toast.LENGTH_SHORT).show();
     }
 
-    private LinearLayout sheetCard(Model.Sheet sh) {
+    private LinearLayout sheetCard(final Model.Song song, final Model.Sheet sh) {
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.HORIZONTAL);
         outer.setBackground(UiTheme.glass(this, 18));
@@ -370,7 +409,50 @@ public class DetailActivity extends Activity {
                 + (sh.id > 0 ? "  ·  ID " + sh.id : "");
         card.addView(kvText("版本", verStr));
 
-        int dIdx = diffIndexOf(sh.diff);
+        final int dIdx = diffIndexOf(sh.diff);
+
+        // Async Diving-Fish chart_stats summary banner (fit_diff + global avg)
+        final TextView statBanner = new TextView(this);
+        statBanner.setTextColor(UiTheme.ON_SECONDARY_CONTAINER);
+        statBanner.setTextSize(11.5f);
+        statBanner.setTypeface(Typeface.DEFAULT_BOLD);
+        statBanner.setBackground(UiTheme.round(this, UiTheme.SECONDARY_CONTAINER, 10, 0));
+        statBanner.setPadding(dp(10), dp(5), dp(10), dp(5));
+        statBanner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stlp.topMargin = dp(7);
+        card.addView(statBanner, stlp);
+
+        Runnable bindStat = new Runnable() {
+            public void run() {
+                DetailTools.ChartStat cs = findChartStat(sh, dIdx);
+                if (cs == null || (!cs.hasFitDiff && cs.avg <= 0)) {
+                    statBanner.setVisibility(View.GONE);
+                    return;
+                }
+                StringBuilder sb = new StringBuilder();
+                if (cs.hasFitDiff) sb.append(String.format(Locale.US, "拟合定数 %.2f", cs.fitDiff));
+                if (cs.avg > 0) {
+                    if (sb.length() > 0) sb.append("  ·  ");
+                    sb.append(String.format(Locale.US, "全服均分 %.2f%%", cs.avg));
+                }
+                if (cs.cnt > 0) {
+                    sb.append(String.format(Locale.US, "  ·  %.0f 人", cs.cnt));
+                }
+                statBanner.setText(sb.toString());
+                statBanner.setVisibility(View.VISIBLE);
+                final DetailTools.ChartStat fcs = cs;
+                statBanner.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        DetailTools.showChartStatsDialog(DetailActivity.this, song, sh, fcs);
+                    }
+                });
+            }
+        };
+        statBinders.add(bindStat);
+        if (chartStatsMap != null) bindStat.run();
+
         ProberRecord myRec = (sh.id > 0 && dIdx >= 0) ? userRecordMap.get(sh.id + ":" + dIdx) : null;
         if (myRec != null) {
             StringBuilder sb = new StringBuilder();
@@ -473,7 +555,88 @@ public class DetailActivity extends Activity {
             }
             card.addView(tags);
         }
+
+        // Per-chart interactive tool pills (Loss Calculator / Rating Dist / Chart Stats / Preview)
+        final int[] noteCounts = DetailTools.parseNoteCounts(sh.notes);
+        if (noteCounts != null || (sh.hasInternal && sh.internal > 0) || (sh.id > 0 && dIdx >= 0)) {
+            FlowLayout toolFl = new FlowLayout(this, dp(6), dp(6));
+            LinearLayout.LayoutParams tflp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tflp.topMargin = dp(8);
+            if (noteCounts != null) {
+                TextView btnLoss = makeToolPill("容错计算");
+                btnLoss.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        DetailTools.showLossCalculatorDialog(DetailActivity.this, song, sh, noteCounts);
+                    }
+                });
+                toolFl.addView(btnLoss);
+            }
+            if (sh.hasInternal && sh.internal > 0) {
+                TextView btnRa = makeToolPill("Rating 分布");
+                btnRa.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        DetailTools.showRatingDistDialog(DetailActivity.this, song, sh);
+                    }
+                });
+                toolFl.addView(btnRa);
+            }
+            if (sh.id > 0 && dIdx >= 0) {
+                TextView btnStats = makeToolPill("谱面统计");
+                btnStats.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        DetailTools.ChartStat cs = findChartStat(sh, dIdx);
+                        if (cs != null) {
+                            DetailTools.showChartStatsDialog(DetailActivity.this, song, sh, cs);
+                        } else {
+                            Toast.makeText(DetailActivity.this, "正在获取全服谱面统计，请稍候...", Toast.LENGTH_SHORT).show();
+                            DetailTools.fetchChartStatsAsync(DetailActivity.this, new DetailTools.ChartStatsCallback() {
+                                public void onReady(Map<Integer, List<DetailTools.ChartStat>> map) {
+                                    if (isFinishing() || isDestroyed() || map == null) return;
+                                    chartStatsMap = map;
+                                    for (Runnable r : statBinders) r.run();
+                                    DetailTools.ChartStat loaded = findChartStat(sh, dIdx);
+                                    DetailTools.showChartStatsDialog(DetailActivity.this, song, sh, loaded);
+                                }
+                            });
+                        }
+                    }
+                });
+                toolFl.addView(btnStats);
+
+                TextView btnPreview = makeToolPill("谱面预览 ↗");
+                btnPreview.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        DetailTools.openChartPreview(DetailActivity.this, sh.id, dIdx);
+                    }
+                });
+                toolFl.addView(btnPreview);
+            }
+            card.addView(toolFl, tflp);
+        }
         return outer;
+    }
+
+    private TextView makeToolPill(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(11.5f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(UiTheme.PRIMARY);
+        t.setBackground(round(UiTheme.SURFACE_HIGH, 10, UiTheme.OUTLINE_VARIANT));
+        t.setPadding(dp(10), dp(5), dp(10), dp(5));
+        return t;
+    }
+
+    private DetailTools.ChartStat findChartStat(Model.Sheet sh, int dIdx) {
+        if (chartStatsMap == null || sh == null || sh.id <= 0 || dIdx < 0) return null;
+        List<DetailTools.ChartStat> list = chartStatsMap.get(sh.id);
+        if (list == null || list.isEmpty()) return null;
+        if (dIdx < list.size() && list.get(dIdx) != null) return list.get(dIdx);
+        for (DetailTools.ChartStat cs : list) {
+            if (cs != null && sh.level != null && sh.level.equals(cs.diff)) return cs;
+        }
+        return null;
     }
 
     private TextView kvText(String k, String v) {
