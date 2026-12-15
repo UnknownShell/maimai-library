@@ -50,13 +50,17 @@ public class RatingActivity extends Activity implements
     private static final int REQ_VPN = 4102;
 
     private TextView accountText, proberLoginBtn, proberQueryBtn, proberProxyBtn;
-    private LinearLayout proxyStatusGroup;
+    private TextView chuniKeyBadge, chuniProxyBtn, chuniProxySimpleText;
+    private LinearLayout proxyStatusGroup, chuniProxyStatusGroup;
     private TextView proxySimpleText;
-    private ProgressBar proxyIndicator;
+    private ProgressBar proxyIndicator, chuniProxyIndicator;
     private final StringBuilder proxyLogBuf = new StringBuilder();
     private TextView logDialogTextView;
 
+    private final int[] ratingModeRef = new int[]{0}; // 0=maimai, 1=chunithm
+    private LinearLayout maimaiContainer, chuniContainer;
     private UiTheme.PageShell shell;
+    private ScrollView mainScroll;
     private EditText targetRatingEdit, inputSongLevel, inputSongAchievement;
     private TextView outputSingleRating;
     private LinearLayout ratingResultContainer;
@@ -72,22 +76,49 @@ public class RatingActivity extends Activity implements
         super.onCreate(savedInstanceState);
         Model.ensureLoaded(this);
 
-        shell = new UiTheme.PageShell(this, "Rating相关", "水鱼查分器 · 反推 · 单曲计算 · 系数表");
+        shell = new UiTheme.PageShell(this, "Rating相关", "舞萌 DX 查分计算 · 中二节奏 落雪传分");
 
-        ScrollView sv = new ScrollView(this);
-        sv.setClipToPadding(false);
+        LinearLayout modeSegBar = new LinearLayout(this);
+        LinearLayout.LayoutParams mslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mslp.topMargin = dp(10);
+        mslp.bottomMargin = dp(4);
+        shell.root.addView(modeSegBar, mslp);
+
+        mainScroll = new ScrollView(this);
+        mainScroll.setClipToPadding(false);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(0, dp(10), 0, dp(24));
+        body.setPadding(0, dp(8), 0, dp(24));
 
-        body.addView(buildProberCard());
-        body.addView(buildTargetCard(), topMarginLp(12));
-        body.addView(buildSingleCard(), topMarginLp(12));
-        body.addView(buildRankTableCard(), topMarginLp(12));
+        maimaiContainer = new LinearLayout(this);
+        maimaiContainer.setOrientation(LinearLayout.VERTICAL);
+        maimaiContainer.addView(buildProberCard());
+        maimaiContainer.addView(buildTargetCard(), topMarginLp(12));
+        maimaiContainer.addView(buildSingleCard(), topMarginLp(12));
+        maimaiContainer.addView(buildRankTableCard(), topMarginLp(12));
+        body.addView(maimaiContainer);
 
-        sv.addView(body);
-        shell.root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        chuniContainer = new LinearLayout(this);
+        chuniContainer.setOrientation(LinearLayout.VERTICAL);
+        chuniContainer.addView(buildChuniProberCard());
+        chuniContainer.addView(buildChuniInfoCard(), topMarginLp(12));
+        chuniContainer.setVisibility(View.GONE);
+        body.addView(chuniContainer);
+
+        mainScroll.addView(body);
+        shell.root.addView(mainScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(shell.frame);
+
+        UiTheme.buildSegmentedBar(this, modeSegBar,
+                new String[]{"舞萌 DX", "中二节奏 (落雪传分)"}, ratingModeRef,
+                new UiTheme.OnSegmentSelected() {
+                    public void onSelect(int idx) {
+                        maimaiContainer.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+                        chuniContainer.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+                        if (mainScroll != null) mainScroll.scrollTo(0, 0);
+                    }
+                });
 
         CrawlerCaller.setListener(this);
         LocalVpnService.addOnStatusChangedListener(this);
@@ -135,11 +166,25 @@ public class RatingActivity extends Activity implements
             proberQueryBtn.setVisibility(View.VISIBLE);
             proberLoginBtn.setText("账户 / 同步");
         }
+        if (chuniKeyBadge != null) {
+            if (hasLx) {
+                chuniKeyBadge.setText("已配落雪密钥");
+                chuniKeyBadge.setTextColor(UiTheme.ON_PRIMARY_CONTAINER);
+                chuniKeyBadge.setBackground(UiTheme.primaryContainerBg(this, 12));
+            } else {
+                chuniKeyBadge.setText("未配密钥");
+                chuniKeyBadge.setTextColor(UiTheme.ON_TERTIARY_CONTAINER);
+                chuniKeyBadge.setBackground(UiTheme.round(this, UiTheme.TERTIARY_CONTAINER, 12, 0));
+            }
+        }
     }
 
     private void refreshProxyButton(boolean running) {
         if (proberProxyBtn != null) {
             proberProxyBtn.setText(running ? "关闭代理" : "开启代理（微信传分）");
+        }
+        if (chuniProxyBtn != null) {
+            chuniProxyBtn.setText(running ? "关闭代理" : "开启代理（中二微信传分 · 落雪）");
         }
     }
 
@@ -290,6 +335,206 @@ public class RatingActivity extends Activity implements
         proxyStatusGroup.addView(proxyIndicator, ilp);
 
         card.addView(proxyStatusGroup, topMarginLp(8));
+        return card;
+    }
+
+    // ---- CHUNITHM Mode Card 1: 落雪传分 ----
+    private View buildChuniProberCard() {
+        LinearLayout card = makeCard();
+
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("中二节奏 · 落雪传分");
+        title.setTextColor(UiTheme.ON_SURFACE);
+        title.setTextSize(15.5f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        topRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        chuniKeyBadge = new TextView(this);
+        chuniKeyBadge.setTextSize(11f);
+        chuniKeyBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        chuniKeyBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
+        LinearLayout.LayoutParams ckp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ckp.rightMargin = dp(6);
+        topRow.addView(chuniKeyBadge, ckp);
+
+        TextView keyBtn = UiTheme.makeBtn(this, "设置密钥", false);
+        keyBtn.setTextSize(11.5f);
+        keyBtn.setPadding(dp(11), dp(4), dp(11), dp(4));
+        keyBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showLxnsTokenDialog(); }
+        });
+        topRow.addView(keyBtn);
+        card.addView(topRow);
+
+        TextView sub = new TextView(this);
+        sub.setText("通过本地代理自动抓取微信中二节奏 NET 成绩并直传至落雪查分器 (maimai.lxns.net)。");
+        sub.setTextColor(UiTheme.ON_SURFACE_VARIANT);
+        sub.setTextSize(12f);
+        sub.setPadding(0, dp(6), 0, 0);
+        card.addView(sub);
+
+        TextView scopeHdr = new TextView(this);
+        scopeHdr.setText("选择抓取与上传范围（点击切换）");
+        scopeHdr.setTextColor(UiTheme.PRIMARY);
+        scopeHdr.setTextSize(12f);
+        scopeHdr.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(scopeHdr, topMarginLp(10));
+
+        final String[] chuniLabels = {"BASIC", "ADVANCED", "EXPERT", "MASTER", "ULTIMA", "WORLD'S END", "最近游玩"};
+        final Set<Integer> selSet = new HashSet<>(ProberPrefs.getChuniUploadDiffs(this));
+        FlowLayout chipFlow = new FlowLayout(this, dp(6), dp(6));
+        LinearLayout.LayoutParams cflp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cflp.topMargin = dp(6);
+        for (int i = 0; i < chuniLabels.length; i++) {
+            final int idx = i;
+            final TextView chip = new TextView(this);
+            boolean active = selSet.contains(idx);
+            styleChuniChip(chip, chuniLabels[idx], active);
+            chip.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (selSet.contains(idx)) {
+                        if (selSet.size() <= 1) {
+                            Toast.makeText(RatingActivity.this, "至少保留一项抓取内容", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        selSet.remove(idx);
+                    } else {
+                        selSet.add(idx);
+                    }
+                    ProberPrefs.setChuniUploadDiffs(RatingActivity.this, selSet);
+                    styleChuniChip(chip, chuniLabels[idx], selSet.contains(idx));
+                }
+            });
+            chipFlow.addView(chip);
+        }
+        card.addView(chipFlow, cflp);
+
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionRow.setGravity(Gravity.CENTER_VERTICAL);
+        chuniProxyBtn = UiTheme.makeBtn(this, "开启代理（中二微信传分 · 落雪）", true);
+        chuniProxyBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { onToggleChuniProxy(); }
+        });
+
+        TextView cHelpBtn = new TextView(this);
+        cHelpBtn.setText("?");
+        cHelpBtn.setGravity(Gravity.CENTER);
+        cHelpBtn.setTextSize(14f);
+        cHelpBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        cHelpBtn.setTextColor(UiTheme.ON_PRIMARY_CONTAINER);
+        cHelpBtn.setBackground(UiTheme.primaryContainerBg(this, 20));
+        cHelpBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
+        cHelpBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showChuniHelpDialog(); }
+        });
+
+        LinearLayout.LayoutParams cp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams cp2 = new LinearLayout.LayoutParams(dp(42), ViewGroup.LayoutParams.WRAP_CONTENT);
+        cp2.leftMargin = dp(8);
+        actionRow.addView(chuniProxyBtn, cp1);
+        actionRow.addView(cHelpBtn, cp2);
+        card.addView(actionRow, topMarginLp(12));
+
+        chuniProxyStatusGroup = new LinearLayout(this);
+        chuniProxyStatusGroup.setOrientation(LinearLayout.VERTICAL);
+        chuniProxyStatusGroup.setVisibility(View.GONE);
+
+        chuniProxySimpleText = new TextView(this);
+        chuniProxySimpleText.setTextColor(0xFF3C4763);
+        chuniProxySimpleText.setTextSize(11.5f);
+        chuniProxySimpleText.setMaxLines(2);
+        chuniProxySimpleText.setGravity(Gravity.CENTER);
+        chuniProxySimpleText.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showLogDialog(); }
+        });
+        chuniProxyStatusGroup.addView(chuniProxySimpleText);
+
+        chuniProxyIndicator = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        chuniProxyIndicator.setIndeterminate(true);
+        LinearLayout.LayoutParams cilp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
+        cilp.topMargin = dp(4);
+        chuniProxyStatusGroup.addView(chuniProxyIndicator, cilp);
+
+        card.addView(chuniProxyStatusGroup, topMarginLp(8));
+        return card;
+    }
+
+    private void styleChuniChip(TextView chip, String label, boolean selected) {
+        chip.setText((selected ? "✓ " : "") + label);
+        chip.setTextSize(11.5f);
+        chip.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        chip.setTextColor(selected ? UiTheme.ON_SECONDARY_CONTAINER : UiTheme.ON_SURFACE_VARIANT);
+        chip.setBackground(UiTheme.chipBg(this, selected));
+        chip.setPadding(dp(10), dp(5), dp(10), dp(5));
+    }
+
+    // ---- CHUNITHM Mode Card 2: 说明与加成速查 ----
+    private View buildChuniInfoCard() {
+        LinearLayout card = makeCard();
+        TextView title = new TextView(this);
+        title.setText("上传说明与中二 Rating 加成速查");
+        title.setTextColor(UiTheme.ON_SURFACE);
+        title.setTextSize(14.5f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(title);
+
+        TextView desc = new TextView(this);
+        desc.setText("• 同步目标：落雪咖啡屋查分器 (POST /api/v0/user/chunithm/player/html)\n"
+                + "• 每次传分会自动顺带同步「玩家资料页 (home/playerData)」刷新称号、头像与名牌\n"
+                + "• 微信中二 NET 筛选需串行请求，全难度抓取约需 8~12 秒，请耐心等待日志提示完成");
+        desc.setTextColor(UiTheme.ON_SURFACE_VARIANT);
+        desc.setTextSize(12f);
+        desc.setLineSpacing(dp(2.5f), 1.0f);
+        desc.setPadding(0, dp(6), 0, dp(8));
+        card.addView(desc);
+
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setBackground(UiTheme.primaryContainerBg(this, 10));
+        hdr.setPadding(dp(4), dp(7), dp(4), dp(7));
+        String[] hcols = {"评级", "分数门槛", "Rating 加成"};
+        for (String col : hcols) {
+            TextView tv = new TextView(this);
+            tv.setText(col);
+            tv.setTextColor(UiTheme.ON_PRIMARY_CONTAINER);
+            tv.setTextSize(11.5f);
+            tv.setTypeface(Typeface.DEFAULT_BOLD);
+            tv.setGravity(Gravity.CENTER);
+            hdr.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        card.addView(hdr);
+
+        String[][] rows = {
+                {"SSS+", "1,009,000+", "定数 + 2.15"},
+                {"SSS", "1,007,500", "定数 + 2.00"},
+                {"SS+", "1,005,000", "定数 + 1.50"},
+                {"SS", "1,000,000", "定数 + 1.00"},
+                {"S+", "990,000", "定数 + 0.60"},
+                {"S", "975,000", "定数 + 0.00"},
+        };
+        for (int i = 0; i < rows.length; i++) {
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setPadding(dp(4), dp(6), dp(4), dp(6));
+            if (i % 2 == 1) r.setBackgroundColor(0x14FFFFFF);
+            for (int c = 0; c < 3; c++) {
+                TextView tv = new TextView(this);
+                tv.setText(rows[i][c]);
+                tv.setTextColor(c == 0 ? UiTheme.PRIMARY : UiTheme.ON_SURFACE);
+                tv.setTextSize(12f);
+                if (c == 0) tv.setTypeface(Typeface.DEFAULT_BOLD);
+                tv.setGravity(Gravity.CENTER);
+                r.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            }
+            card.addView(r);
+        }
         return card;
     }
 
@@ -567,6 +812,7 @@ public class RatingActivity extends Activity implements
                 Toast.makeText(this, "请先登录水鱼账号，或在设置中填写落雪密钥并开启上传目标", Toast.LENGTH_LONG).show();
                 return;
             }
+            CrawlerCaller.setGameMode(CrawlerCaller.GAME_MAIMAI);
             Intent vpnIntent = VpnService.prepare(this);
             if (vpnIntent == null) {
                 startProxyServices();
@@ -580,6 +826,67 @@ public class RatingActivity extends Activity implements
         }
     }
 
+    private void onToggleChuniProxy() {
+        if (!LocalVpnService.IsRunning) {
+            String lxTok = ProberPrefs.getLxnsToken(this);
+            if (lxTok.isEmpty()) {
+                Toast.makeText(this, "请先填写落雪个人 API 密钥", Toast.LENGTH_SHORT).show();
+                showLxnsTokenDialog();
+                return;
+            }
+            CrawlerCaller.setGameMode(CrawlerCaller.GAME_CHUNITHM);
+            Intent vpnIntent = VpnService.prepare(this);
+            if (vpnIntent == null) {
+                startProxyServices();
+            } else {
+                startActivityForResult(vpnIntent, REQ_VPN);
+            }
+        } else {
+            LocalVpnService.IsRunning = false;
+            stopService(new Intent(this, HttpServerService.class));
+            refreshProxyButton(false);
+        }
+    }
+
+    private void showLxnsTokenDialog() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+
+        TextView tip = new TextView(this);
+        tip.setText("在 maimai.lxns.net 登录落雪查分器后，前往「账号详情 -> 个人 API 密钥」复制 Token 粘贴到下方即可用于舞萌及中二节奏传分。");
+        tip.setTextColor(UiTheme.ON_SURFACE_VARIANT);
+        tip.setTextSize(12f);
+        panel.addView(tip);
+
+        final EditText et = new EditText(this);
+        et.setHint("粘贴落雪个人 API 密钥 (X-User-Token)");
+        et.setText(ProberPrefs.getLxnsToken(this));
+        et.setSingleLine(true);
+        et.setTextSize(13f);
+        LinearLayout wrapped = UiTheme.wrapOutlinedField(this, "落雪个人 API 密钥", et);
+        panel.addView(wrapped, topMarginLp(10));
+
+        UiTheme.showGlassDialog(this, "设置落雪密钥", panel, "保存", new Runnable() {
+            public void run() {
+                ProberPrefs.setLxnsToken(RatingActivity.this, et.getText().toString());
+                refreshAccountState();
+                Toast.makeText(RatingActivity.this, "落雪密钥已保存", Toast.LENGTH_SHORT).show();
+            }
+        }, "取消");
+    }
+
+    private void showChuniHelpDialog() {
+        String msg = "【中二节奏传分至 落雪查分器 (LXNS)】\n\n"
+                + "准备工作：\n"
+                + "• 点击右上角「设置密钥」填写落雪个人 API 密钥（maimai.lxns.net 账号详情内生成）\n"
+                + "• 在上方勾选需要抓取上传的难度或记录类型（默认全选）\n\n"
+                + "传分步骤：\n"
+                + "①. 点击「开启代理（中二微信传分 · 落雪）」，首次使用请允许 VPN 权限；App 会自动复制授权链接并跳转微信\n\n"
+                + "②. 在微信任意聊天窗口（如文件传输助手）粘贴发送并点击打开该链接\n\n"
+                + "③. 等待网页提示「登录信息已获取」后返回 App，即可自动串行抓取 CHUNITHM-NET 成绩及玩家资料并上传至落雪";
+        UiTheme.showGlassMessage(this, "中二传分帮助", msg, "知道了");
+    }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_VPN && resultCode == RESULT_OK) {
@@ -588,7 +895,13 @@ public class RatingActivity extends Activity implements
     }
 
     private void startProxyServices() {
-        if (!hasValidUploadTarget()) {
+        boolean isChuni = CrawlerCaller.GAME_CHUNITHM.equals(CrawlerCaller.getGameMode());
+        if (isChuni) {
+            if (ProberPrefs.getLxnsToken(this).isEmpty()) {
+                Toast.makeText(this, "请先填写落雪个人 API 密钥", Toast.LENGTH_SHORT).show();
+                return;
+            }
+        } else if (!hasValidUploadTarget()) {
             Toast.makeText(this, "请先配置至少一个查分器上传目标", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -628,6 +941,7 @@ public class RatingActivity extends Activity implements
         proxyLogBuf.append(line).append('\n');
         if (logDialogTextView != null) logDialogTextView.setText(proxyLogBuf.toString());
         if (proxySimpleText != null) proxySimpleText.setText(line);
+        if (chuniProxySimpleText != null) chuniProxySimpleText.setText(line);
     }
 
     @Override public void onStatusChanged(String status, Boolean isRunning) {
@@ -639,26 +953,37 @@ public class RatingActivity extends Activity implements
     }
 
     @Override public void onMessageReceived(String msg) {
-        proxyStatusGroup.setVisibility(View.VISIBLE);
+        if (proxyStatusGroup != null) proxyStatusGroup.setVisibility(View.VISIBLE);
+        if (chuniProxyStatusGroup != null) chuniProxyStatusGroup.setVisibility(View.VISIBLE);
         appendProxyLog(msg);
     }
 
     @Override public void onStartAuth() {
-        proxyStatusGroup.setVisibility(View.VISIBLE);
-        proxyIndicator.setVisibility(View.VISIBLE);
-        proxyIndicator.setIndeterminate(true);
-        proxySimpleText.setText("");
+        if (proxyStatusGroup != null) proxyStatusGroup.setVisibility(View.VISIBLE);
+        if (proxyIndicator != null) {
+            proxyIndicator.setVisibility(View.VISIBLE);
+            proxyIndicator.setIndeterminate(true);
+        }
+        if (proxySimpleText != null) proxySimpleText.setText("");
+        if (chuniProxyStatusGroup != null) chuniProxyStatusGroup.setVisibility(View.VISIBLE);
+        if (chuniProxyIndicator != null) {
+            chuniProxyIndicator.setVisibility(View.VISIBLE);
+            chuniProxyIndicator.setIndeterminate(true);
+        }
+        if (chuniProxySimpleText != null) chuniProxySimpleText.setText("");
     }
 
     @Override public void onFinishUpdate() {
-        proxyIndicator.setVisibility(View.INVISIBLE);
+        if (proxyIndicator != null) proxyIndicator.setVisibility(View.INVISIBLE);
+        if (chuniProxyIndicator != null) chuniProxyIndicator.setVisibility(View.INVISIBLE);
         stopService(new Intent(this, HttpServerService.class));
         refreshProxyButton(false);
     }
 
     @Override public void onError(Exception e) {
         appendProxyLog(String.valueOf(e));
-        proxyIndicator.setVisibility(View.INVISIBLE);
+        if (proxyIndicator != null) proxyIndicator.setVisibility(View.INVISIBLE);
+        if (chuniProxyIndicator != null) chuniProxyIndicator.setVisibility(View.INVISIBLE);
         stopService(new Intent(this, HttpServerService.class));
         refreshProxyButton(false);
     }

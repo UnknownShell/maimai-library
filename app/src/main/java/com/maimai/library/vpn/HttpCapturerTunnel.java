@@ -51,7 +51,8 @@ public class HttpCapturerTunnel extends Tunnel {
         String url = "http://" + host + path;
         Log.d(TAG, "HTTP url: " + url);
 
-        if (url.startsWith("http://tgk-wcaime.wahlap.com/wc_auth/oauth/callback/maimai-dx")) {
+        if (url.startsWith("http://tgk-wcaime.wahlap.com/wc_auth/oauth/callback/maimai-dx")
+                || url.startsWith("http://tgk-wcaime.wahlap.com/wc_auth/oauth/callback/chunithm")) {
             Log.d(TAG, "Auth request caught!");
             CrawlerCaller.fetchData(url);
         }

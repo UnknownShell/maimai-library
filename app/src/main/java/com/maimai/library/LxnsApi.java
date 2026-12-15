@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 public class LxnsApi {
 
     public static final String BASE = "https://maimai.lxns.net";
-    private static final String UA = "maimai-library/1.0.4 (LXNS-Personal-Client)";
+    private static final String UA = "maimai-library/1.0.5 (LXNS-Personal-Client)";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static class HttpResult {
@@ -125,6 +125,20 @@ public class LxnsApi {
         JSONArray changes = env.optJSONArray("data");
         if (changes != null) return "HTTP " + res.code + "（更新 " + changes.length() + " 条变化）";
         return "HTTP " + res.code + " 成功";
+    }
+
+    /**
+     * Uploads raw CHUNITHM-NET HTML to LXNS Personal API:
+     * POST /api/v0/user/chunithm/player/html
+     */
+    public static String uploadChunithmHtml(String token, String htmlBody) throws Exception {
+        if (token == null || token.trim().isEmpty()) throw new Exception("未设置落雪个人 API 密钥");
+        HttpResult res = httpRequest(BASE + "/api/v0/user/chunithm/player/html", "POST",
+                token.trim(), "text/plain; charset=UTF-8", htmlBody == null ? "" : htmlBody);
+        JSONObject env = parseEnvelope(res, true);
+        JSONArray changes = env != null ? env.optJSONArray("data") : null;
+        if (changes != null) return "上传成功（" + changes.length() + " 条变化）";
+        return "上传成功";
     }
 
     /**

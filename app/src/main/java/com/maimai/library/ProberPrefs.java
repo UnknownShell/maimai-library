@@ -234,6 +234,26 @@ public class ProberPrefs {
         settings(c).edit().putStringSet("select_difficulties", out).apply();
     }
 
+    /** CHUNITHM crawl targets: 0=Basic..4=Ultima, 5=World's End, 6=Playlog */
+    public static Set<Integer> getChuniUploadDiffs(Context c) {
+        Set<String> def = new HashSet<>();
+        for (int i = 0; i <= 6; i++) def.add(String.valueOf(i));
+        Set<String> raw = settings(c).getStringSet("chuni_select_difficulties", def);
+        Set<Integer> out = new HashSet<>();
+        if (raw != null) {
+            for (String s : raw) {
+                try { out.add(Integer.parseInt(s)); } catch (Exception ignore) {}
+            }
+        }
+        return out;
+    }
+
+    public static void setChuniUploadDiffs(Context c, Set<Integer> diffs) {
+        Set<String> out = new HashSet<>();
+        for (int d : diffs) out.add(String.valueOf(d));
+        settings(c).edit().putStringSet("chuni_select_difficulties", out).apply();
+    }
+
     // ---- File cache for records & music_data ----
     private static void writeFile(Context c, String name, String content) {
         try (FileOutputStream fos = new FileOutputStream(new File(c.getApplicationContext().getFilesDir(), name))) {

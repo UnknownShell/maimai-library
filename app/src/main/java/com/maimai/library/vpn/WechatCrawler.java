@@ -10,7 +10,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +44,27 @@ public class WechatCrawler {
         diffMap.put(3, "Master");
         diffMap.put(4, "Re:Master");
     }
+
+    private static final String CHUNI_BASE = "https://chunithm.wahlap.com/mobile";
+    private static final String[] CHUNI_DIFF_NAMES = {
+            "BASIC", "ADVANCED", "EXPERT", "MASTER", "ULTIMA", "WORLD'S END", "最近游玩"
+    };
+    private static final String[] CHUNI_POST_URLS = {
+            "/record/musicGenre/sendBasic",
+            "/record/musicGenre/sendAdvanced",
+            "/record/musicGenre/sendExpert",
+            "/record/musicGenre/sendMaster",
+            "/record/musicGenre/sendUltima"
+    };
+    private static final String[] CHUNI_GET_URLS = {
+            "/record/musicGenre/basic",
+            "/record/musicGenre/advanced",
+            "/record/musicGenre/expert",
+            "/record/musicGenre/master",
+            "/record/musicGenre/ultima",
+            "/record/worldsEndList/",
+            "/record/playlog"
+    };
 
     // Host -> (cookieName -> cookieValue)
     private final Map<String, Map<String, String>> cookieStore = new HashMap<>();
@@ -102,8 +125,23 @@ public class WechatCrawler {
         }
     }
 
+    private synchronized String getChuniFormToken() {
+        Map<String, String> jar = cookieStore.get("chunithm.wahlap.com");
+        if (jar == null || jar.isEmpty()) return null;
+        if (jar.containsKey("_t")) return jar.get("_t");
+        for (String v : jar.values()) {
+            if (v != null && !v.isEmpty()) return v;
+        }
+        return null;
+    }
+
     public String getWechatAuthUrl() throws IOException {
-        String current = "https://tgk-wcaime.wahlap.com/wc_auth/oauth/authorize/maimai-dx";
+        return getWechatAuthUrl("maimai-dx");
+    }
+
+    public String getWechatAuthUrl(String game) throws IOException {
+        String targetGame = "chunithm".equals(game) ? "chunithm" : "maimai-dx";
+        String current = "https://tgk-wcaime.wahlap.com/wc_auth/oauth/authorize/" + targetGame;
         for (int hop = 0; hop < 10; hop++) {
             URL u = new URL(current);
             HttpURLConnection conn = (HttpURLConnection) u.openConnection();
@@ -188,6 +226,127 @@ public class WechatCrawler {
         } catch (Exception error) {
             CrawlerCaller.writeLog("maimai 数据更新时出现错误:");
             CrawlerCaller.onError(error);
+        }
+    }
+
+    /**
+     * CHUNITHM WeChat OAuth -> serial CHUNITHM-NET crawl -> LXNS Personal API HTML upload.
+     * Supports BASIC..ULTIMA (POST send* + GET musicGenre/*), WORLD'S END, playlog & playerData.
+     */
+    public void fetchAndUploadChunithmData(String lxnsToken, Set<Integer> difficulties, String wechatAuthUrl) {
+        if (wechatAuthUrl != null && wechatAuthUrl.startsWith("http://")) {
+            wechatAuthUrl = wechatAuthUrl.replaceFirst("http://", "https://");
+        }
+        clearCookies();
+
+        String cleanToken = lxnsToken == null ? "" : lxnsToken.trim();
+        if (cleanToken.isEmpty()) {
+            CrawlerCaller.onError(new IllegalStateException("未配置落雪个人 API 密钥"));
+            return;
+        }
+
+        try {
+            CrawlerCaller.startAuth();
+            CrawlerCaller.writeLog("开始登录中二节奏 NET，请稍后...");
+            loginWechat(wechatAuthUrl);
+            CrawlerCaller.writeLog("中二节奏登录完成");
+        } catch (Exception error) {
+            CrawlerCaller.writeLog("中二登录时出现错误:");
+            CrawlerCaller.onError(error);
+            return;
+        }
+
+        try {
+            List<Integer> sorted = new ArrayList<>();
+            if (difficulties != null) sorted.addAll(difficulties);
+            Collections.sort(sorted);
+
+            for (int diff : sorted) {
+                if (diff < 0 || diff >= CHUNI_GET_URLS.length) continue;
+                fetchAndUploadChuniSingle(cleanToken, diff, 1);
+                try { Thread.sleep(1200); } catch (InterruptedException ignore) {}
+            }
+
+            // Best-effort profile sync (home/playerData)
+            try {
+                CrawlerCaller.writeLog("正在获取中二玩家资料 (home/playerData)...");
+                String profileHtml = fetchWahlapPage(CHUNI_BASE + "/home/playerData");
+                if (profileHtml.length() >= 200) {
+                    String msg = LxnsApi.uploadChunithmHtml(cleanToken, profileHtml);
+                    CrawlerCaller.writeLog("落雪中二玩家资料" + msg);
+                } else {
+                    CrawlerCaller.writeLog("中二玩家资料页内容异常，已跳过");
+                }
+            } catch (Exception e) {
+                CrawlerCaller.writeLog("中二玩家资料上传跳过：" + e.getMessage());
+            }
+
+            CrawlerCaller.writeLog("中二节奏数据上传落雪完成");
+            CrawlerCaller.finishUpdate();
+        } catch (Exception error) {
+            CrawlerCaller.writeLog("中二节奏数据更新时出现错误:");
+            CrawlerCaller.onError(error);
+        }
+    }
+
+    private void fetchAndUploadChuniSingle(String lxnsToken, int diff, int retryCount) {
+        String label = CHUNI_DIFF_NAMES[diff];
+        CrawlerCaller.writeLog("开始获取中二 " + label + " 数据 (落雪)");
+        try {
+            if (diff < 5) {
+                String token = getChuniFormToken();
+                postChuniGenreFilter(CHUNI_BASE + CHUNI_POST_URLS[diff], token);
+            }
+            String html = fetchWahlapPage(CHUNI_BASE + CHUNI_GET_URLS[diff]);
+            if (html.length() < 200) {
+                CrawlerCaller.writeLog("中二 " + label + " 页面内容异常，已跳过（请确认在微信中打开链接完成授权）");
+                return;
+            }
+            CrawlerCaller.writeLog("中二 " + label + " 页面已获取（" + html.length() + " 字节），正在上传落雪...");
+            String msg = LxnsApi.uploadChunithmHtml(lxnsToken, html);
+            CrawlerCaller.writeLog("落雪中二 " + label + "：" + msg);
+        } catch (Exception e) {
+            String em = e.getMessage() == null ? "" : e.getMessage();
+            CrawlerCaller.writeLog("落雪中二 " + label + " 出错: " + em);
+            boolean fatal = em.contains("401") || em.contains("无效") || em.contains("绑定玩家");
+            if (!fatal && retryCount < MAX_RETRY_COUNT) {
+                CrawlerCaller.writeLog("落雪中二 " + label + " 第 " + retryCount + " 次重试");
+                fetchAndUploadChuniSingle(lxnsToken, diff, retryCount + 1);
+            } else {
+                CrawlerCaller.writeLog("中二 " + label + " 上传失败！");
+            }
+        }
+    }
+
+    private void postChuniGenreFilter(String urlStr, String formToken) throws IOException {
+        HttpURLConnection conn = null;
+        try {
+            URL u = new URL(urlStr);
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(60000);
+            conn.setReadTimeout(60000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Cache-Control", "no-cache");
+            conn.setRequestProperty("User-Agent", WX_WINDOWS_UA);
+            conn.setRequestProperty("Accept-Encoding", "gzip, deflate");
+            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            String ck = loadCookieHeader(u.getHost());
+            if (ck != null) conn.setRequestProperty("Cookie", ck);
+
+            String body = "genre=99" + (formToken != null && !formToken.isEmpty()
+                    ? "&token=" + URLEncoder.encode(formToken, "UTF-8") : "");
+            byte[] bytes = body.getBytes("UTF-8");
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(bytes);
+                os.flush();
+            }
+            conn.getResponseCode();
+            saveCookies(u.getHost(), conn.getHeaderFields());
+            readBody(conn);
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 

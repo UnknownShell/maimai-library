@@ -18,9 +18,21 @@ public class CrawlerCaller {
         void onError(Exception e);
     }
 
+    public static final String GAME_MAIMAI = "maimai-dx";
+    public static final String GAME_CHUNITHM = "chunithm";
+
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile WechatCrawlerListener listener;
     private static volatile Context appContext;
+    private static volatile String activeGameMode = GAME_MAIMAI;
+
+    public static void setGameMode(String mode) {
+        activeGameMode = GAME_CHUNITHM.equals(mode) ? GAME_CHUNITHM : GAME_MAIMAI;
+    }
+
+    public static String getGameMode() {
+        return activeGameMode;
+    }
 
     public static void init(Context ctx) {
         if (ctx != null) appContext = ctx.getApplicationContext();
@@ -37,7 +49,7 @@ public class CrawlerCaller {
 
     public static String getWechatAuthUrl() {
         try {
-            return new WechatCrawler().getWechatAuthUrl();
+            return new WechatCrawler().getWechatAuthUrl(activeGameMode);
         } catch (Exception error) {
             writeLog("获取微信登录url时出现错误:");
             onError(error);
@@ -97,10 +109,17 @@ public class CrawlerCaller {
                     return;
                 }
                 com.maimai.library.Model.ensureLoaded(ctx);
+                String lxToken = ProberPrefs.getLxnsToken(ctx);
+                boolean isChuni = (authUrl != null && authUrl.contains("/callback/chunithm"))
+                        || GAME_CHUNITHM.equals(activeGameMode);
+                if (isChuni) {
+                    Set<Integer> chuniDiffs = ProberPrefs.getChuniUploadDiffs(ctx);
+                    new WechatCrawler().fetchAndUploadChunithmData(lxToken, chuniDiffs, authUrl);
+                    return;
+                }
                 String user = ProberPrefs.getUserName(ctx);
                 String pwd = ProberPrefs.getPassword(ctx);
                 boolean uploadDf = ProberPrefs.getUploadToDivingFish(ctx);
-                String lxToken = ProberPrefs.getLxnsToken(ctx);
                 boolean uploadLxns = ProberPrefs.getUploadToLxns(ctx);
                 Set<Integer> diffs = ProberPrefs.getUploadDifficulties(ctx);
                 new WechatCrawler().fetchAndUploadData(user, pwd, uploadDf, lxToken, uploadLxns, diffs, authUrl);
