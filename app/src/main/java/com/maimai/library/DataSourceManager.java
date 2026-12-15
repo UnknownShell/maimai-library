@@ -174,7 +174,7 @@ public class DataSourceManager {
     }
 
     private static String updateLibrarySync(Context ctx) throws Exception {
-        String raw = httpGet(URL_DXDATA, "MaimaiLibrary/1.0.1");
+        String raw = httpGet(URL_DXDATA, "MaimaiLibrary/1.0.2");
         JSONObject dx = new JSONObject(raw);
         JSONArray srcSongs = dx.optJSONArray("songs");
         if (srcSongs == null || srcSongs.length() < 100) {
@@ -439,7 +439,7 @@ public class DataSourceManager {
             } catch (Exception ignore) {}
         }
         if (musicJson == null) {
-            String fallback = httpGet(URL_DF_MUSIC_DATA, "MaimaiLibrary/1.0.1");
+            String fallback = httpGet(URL_DF_MUSIC_DATA, "MaimaiLibrary/1.0.2");
             JSONArray check = new JSONArray(fallback);
             if (check.length() > 100) {
                 musicJson = fallback;
@@ -605,6 +605,19 @@ public class DataSourceManager {
 
     /** Interactive GitHub Release check shared by Settings and About screens. */
     public static void checkAndShowAppUpdate(final Activity act, final TextView triggerBtn) {
+        checkAppUpdateWithUi(act, triggerBtn, false);
+    }
+
+    private static boolean startupUpdateChecked = false;
+
+    /** Silent GitHub Release check run once per process launch; only pops a dialog when a newer version exists. */
+    public static void checkAppUpdateSilentlyOnStartup(final Activity act) {
+        if (startupUpdateChecked) return;
+        startupUpdateChecked = true;
+        checkAppUpdateWithUi(act, null, true);
+    }
+
+    private static void checkAppUpdateWithUi(final Activity act, final TextView triggerBtn, final boolean silent) {
         if (act == null || act.isFinishing()) return;
         final CharSequence prevText = triggerBtn != null ? triggerBtn.getText() : "检查更新";
         if (triggerBtn != null) {
@@ -621,14 +634,18 @@ public class DataSourceManager {
                 }
                 if (act.isFinishing() || act.isDestroyed()) return;
                 if (!ok) {
-                    Toast.makeText(act, "检查更新失败: " + (err == null || err.isEmpty() ? "网络异常" : err),
-                            Toast.LENGTH_LONG).show();
+                    if (!silent) {
+                        Toast.makeText(act, "检查更新失败: " + (err == null || err.isEmpty() ? "网络异常" : err),
+                                Toast.LENGTH_LONG).show();
+                    }
                     return;
                 }
                 if (!hasUpdate) {
-                    Toast.makeText(act, "当前已是最新版本 v" + MainActivity.VERSION_NAME
-                                    + (latestTag.isEmpty() ? "" : "（GitHub: " + latestTag + "）"),
-                            Toast.LENGTH_SHORT).show();
+                    if (!silent) {
+                        Toast.makeText(act, "当前已是最新版本 v" + MainActivity.VERSION_NAME
+                                        + (latestTag.isEmpty() ? "" : "（GitHub: " + latestTag + "）"),
+                                Toast.LENGTH_SHORT).show();
+                    }
                     return;
                 }
                 LinearLayout body = new LinearLayout(act);
