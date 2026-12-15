@@ -114,13 +114,17 @@ public class Model {
         }
     }
 
+    private static boolean loadedFromOverride = false;
+
     private static String readCatalogJson(Context ctx) {
+        loadedFromOverride = false;
         File cached = new File(ctx.getApplicationContext().getFilesDir(), "dxdata_library.json");
         if (cached.exists() && cached.length() > 1024) {
             try {
                 String s = readStream(new FileInputStream(cached));
                 JSONObject test = new JSONObject(s);
                 if (test.optJSONArray("songs") != null && test.optJSONArray("songs").length() > 0) {
+                    loadedFromOverride = true;
                     return s;
                 }
             } catch (Exception ignore) {}
@@ -166,6 +170,7 @@ public class Model {
             }
 
             JSONArray arr = root.optJSONArray("songs");
+            int multiverSheetCount = 0;
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 Song s = new Song();
@@ -203,7 +208,10 @@ public class Model {
                     sh.special = so.optBoolean("special");
                     sh.comment = so.isNull("comment") ? "" : so.optString("comment");
                     JSONArray mv = so.optJSONArray("multiver");
-                    if (mv != null) for (int m = 0; m < mv.length(); m++) sh.multiver.add(mv.getString(m));
+                    if (mv != null) {
+                        for (int m = 0; m < mv.length(); m++) sh.multiver.add(mv.getString(m));
+                        if (!sh.multiver.isEmpty()) multiverSheetCount++;
+                    }
                     JSONArray sv = so.optJSONArray("servers");
                     if (sv != null) for (int m = 0; m < sv.length(); m++) sh.servers.add(sv.getString(m));
                     JSONArray tg = so.optJSONArray("tags");
@@ -222,6 +230,9 @@ public class Model {
                 rebuildSongHay(s);
                 SONGS.add(s);
             }
+            if (loadedFromOverride && multiverSheetCount == 0) {
+                restoreMultiverFromAsset(ctx);
+            }
             String cachedMusic = ProberPrefs.getCachedMusicData(ctx);
             if (cachedMusic != null && !cachedMusic.isEmpty()) {
                 try { updateCnMetaFromMusicData(new JSONArray(cachedMusic)); } catch (Exception ignore) {}
@@ -230,6 +241,39 @@ public class Model {
         } catch (Exception e) {
             throw new RuntimeException("Failed to parse data.json", e);
         }
+    }
+
+    /** Restores missing multiver constant history from bundled data.json when older dxdata overrides omitted it. */
+    private static void restoreMultiverFromAsset(Context ctx) {
+        try {
+            JSONObject assetRoot = new JSONObject(readAsset(ctx.getAssets(), "data.json"));
+            JSONArray assetSongs = assetRoot.optJSONArray("songs");
+            if (assetSongs == null) return;
+            Map<String, List<String>> mvMap = new HashMap<>();
+            for (int i = 0; i < assetSongs.length(); i++) {
+                JSONObject ao = assetSongs.optJSONObject(i);
+                if (ao == null) continue;
+                String sid = ao.optString("id", "");
+                JSONArray shs = ao.optJSONArray("sheets");
+                if (shs == null) continue;
+                for (int k = 0; k < shs.length(); k++) {
+                    JSONObject so = shs.optJSONObject(k);
+                    if (so == null) continue;
+                    JSONArray mv = so.optJSONArray("multiver");
+                    if (mv == null || mv.length() == 0) continue;
+                    List<String> list = new ArrayList<>(mv.length());
+                    for (int m = 0; m < mv.length(); m++) list.add(mv.getString(m));
+                    mvMap.put(sid + "|" + so.optString("type", "") + "|" + so.optString("diff", ""), list);
+                }
+            }
+            for (Song s : SONGS) {
+                for (Sheet sh : s.sheets) {
+                    if (!sh.multiver.isEmpty()) continue;
+                    List<String> fallback = mvMap.get(s.id + "|" + sh.type + "|" + sh.diff);
+                    if (fallback != null) sh.multiver.addAll(fallback);
+                }
+            }
+        } catch (Exception ignore) {}
     }
 
     public static void rebuildSongHay(Song s) {

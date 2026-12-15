@@ -24,6 +24,8 @@ import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -174,20 +176,26 @@ public class DataSourceManager {
     }
 
     private static String updateLibrarySync(Context ctx) throws Exception {
-        String raw = httpGet(URL_DXDATA, "MaimaiLibrary/1.0.2");
+        String raw = httpGet(URL_DXDATA, "MaimaiLibrary/1.0.3");
         JSONObject dx = new JSONObject(raw);
         JSONArray srcSongs = dx.optJSONArray("songs");
         if (srcSongs == null || srcSongs.length() < 100) {
             throw new Exception("曲库返回数据为空");
         }
 
-        // Preserve bundled readings & acronyms by song id
+        // Preserve bundled readings, acronyms & fallback multiver constants
         Model.ensureLoaded(ctx);
         Map<String, String> readingById = new HashMap<>();
         Map<String, List<String>> acroById = new HashMap<>();
+        Map<String, List<String>> multiverByKey = new HashMap<>();
         for (Model.Song s : Model.SONGS) {
             if (s.reading != null && !s.reading.isEmpty()) readingById.put(s.id, s.reading);
             if (!s.acronyms.isEmpty()) acroById.put(s.id, s.acronyms);
+            for (Model.Sheet sh : s.sheets) {
+                if (!sh.multiver.isEmpty()) {
+                    multiverByKey.put(s.id + "|" + sh.type + "|" + sh.diff, sh.multiver);
+                }
+            }
         }
 
         // Build tag lookup maps
@@ -284,11 +292,21 @@ public class DataSourceManager {
             }
         }
         JSONArray outVers = new JSONArray();
+        final Map<String, String> verAbbrMap = new HashMap<>();
+        final Map<String, Integer> verOrderMap = new HashMap<>();
         JSONArray srcVers = dx.optJSONArray("versions");
         if (srcVers != null) {
             for (int i = 0; i < srcVers.length(); i++) {
                 JSONObject vo = srcVers.optJSONObject(i);
-                if (vo != null) outVers.put(vo.optString("version", ""));
+                if (vo == null) continue;
+                String vFull = vo.optString("version", "");
+                String vAbbr = vo.optString("abbr", "");
+                String vDisplay = !vAbbr.isEmpty() ? vAbbr : vFull;
+                if (!vFull.isEmpty()) {
+                    verAbbrMap.put(vFull, vDisplay);
+                    verOrderMap.put(vFull, i);
+                }
+                outVers.put(vDisplay);
             }
         }
 
@@ -304,7 +322,8 @@ public class DataSourceManager {
             os.put("title", s.optString("title", ""));
             os.put("artist", s.optString("artist", ""));
             os.put("category", s.optString("category", ""));
-            os.put("version", s.optString("version", ""));
+            String songVerRaw = s.optString("version", "");
+            os.put("version", verAbbrMap.containsKey(songVerRaw) ? verAbbrMap.get(songVerRaw) : songVerRaw);
             if (!s.isNull("bpm")) os.put("bpm", s.optDouble("bpm"));
             os.put("isNew", s.optBoolean("isNew", false));
             os.put("isLocked", s.optBoolean("isLocked", false));
@@ -346,14 +365,45 @@ public class DataSourceManager {
                     if (!sh.isNull("internalLevelValue")) osh.put("internal", sh.optDouble("internalLevelValue"));
                     osh.put("designer", sh.optString("noteDesigner", "-"));
                     osh.put("notes", formatNotes(sh.optJSONObject("noteCounts")));
-                    osh.put("version", sh.optString("version", ""));
+                    String shVerRaw = sh.optString("version", "");
+                    osh.put("version", verAbbrMap.containsKey(shVerRaw) ? verAbbrMap.get(shVerRaw) : shVerRaw);
                     osh.put("date", sh.optString("releaseDate", ""));
                     osh.put("special", sh.optBoolean("isSpecial", false));
                     if (!sh.isNull("comment")) osh.put("comment", sh.optString("comment"));
 
                     JSONArray sidArr = sh.optJSONArray("serverIds");
                     osh.put("servers", sidArr != null ? sidArr : new JSONArray());
-                    osh.put("multiver", new JSONArray());
+
+                    JSONArray mvArr = new JSONArray();
+                    JSONObject mvObj = sh.optJSONObject("multiverInternalLevelValue");
+                    if (mvObj != null && mvObj.length() > 0) {
+                        List<String> mvKeys = new ArrayList<>();
+                        Iterator<String> mvit = mvObj.keys();
+                        while (mvit.hasNext()) mvKeys.add(mvit.next());
+                        Collections.sort(mvKeys, new Comparator<String>() {
+                            public int compare(String a, String b) {
+                                int oa = verOrderMap.containsKey(a) ? verOrderMap.get(a) : 999;
+                                int ob = verOrderMap.containsKey(b) ? verOrderMap.get(b) : 999;
+                                return Integer.compare(oa, ob);
+                            }
+                        });
+                        for (String mk : mvKeys) {
+                            Object val = mvObj.opt(mk);
+                            if (val == null || JSONObject.NULL.equals(val)) continue;
+                            String label = verAbbrMap.containsKey(mk) ? verAbbrMap.get(mk) : mk;
+                            String valStr = val instanceof Number
+                                    ? String.format(Locale.US, "%.1f", ((Number) val).doubleValue())
+                                    : String.valueOf(val);
+                            mvArr.put(label + " " + valStr);
+                        }
+                    }
+                    if (mvArr.length() == 0) {
+                        List<String> prevMv = multiverByKey.get(id + "|" + typeUpper + "|" + formatDiff(rawDiff));
+                        if (prevMv != null) {
+                            for (String item : prevMv) mvArr.put(item);
+                        }
+                    }
+                    osh.put("multiver", mvArr);
 
                     JSONArray tgArr = new JSONArray();
                     String key = id + "|" + rawType + "|" + rawDiff;
@@ -439,7 +489,7 @@ public class DataSourceManager {
             } catch (Exception ignore) {}
         }
         if (musicJson == null) {
-            String fallback = httpGet(URL_DF_MUSIC_DATA, "MaimaiLibrary/1.0.2");
+            String fallback = httpGet(URL_DF_MUSIC_DATA, "MaimaiLibrary/1.0.3");
             JSONArray check = new JSONArray(fallback);
             if (check.length() > 100) {
                 musicJson = fallback;
