@@ -348,4 +348,11 @@ public class ProberPrefs {
     public static String getCachedMusicData(Context c) {
         return readFile(c, "df_music_data.json");
     }
+
+    public static boolean getUseRootProxy(Context c) {
+        return settings(c).getBoolean("use_root_proxy", false);
+    }
+    public static void setUseRootProxy(Context c, boolean enabled) {
+        settings(c).edit().putBoolean("use_root_proxy", enabled).apply();
+    }
 }

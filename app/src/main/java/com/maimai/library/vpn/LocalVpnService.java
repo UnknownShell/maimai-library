@@ -8,14 +8,17 @@ import android.content.SharedPreferences.Editor;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
+import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
 import android.util.Log;
 
 import com.maimai.library.R;
@@ -26,6 +29,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,6 +63,8 @@ public class LocalVpnService extends VpnService implements Runnable {
     private long m_SentBytes;
     private long m_ReceivedBytes;
     private String[] m_Blacklist;
+    private int diagPktLogCount = 0;
+    private int diagIpv6LogCount = 0;
 
     public LocalVpnService() {
         ID++;
@@ -220,7 +227,12 @@ public class LocalVpnService extends VpnService implements Runnable {
     }
 
     void onIPPacketReceived(IPHeader ipHeader, int size) throws IOException {
-        switch (ipHeader.getProtocol()) {
+        int ipVer = (ipHeader.m_Data[ipHeader.m_Offset] >> 4) & 0x0F;
+        if (ipVer != 4) {
+            return;
+        }
+        int proto = ipHeader.getProtocol();
+        switch (proto) {
             case IPHeader.TCP:
                 TCPHeader tcpHeader = m_TCPHeader;
                 tcpHeader.m_Offset = ipHeader.getHeaderLength();
@@ -268,12 +280,19 @@ public class LocalVpnService extends VpnService implements Runnable {
                         session.BytesSent += tcpDataSize;
                         m_SentBytes += size;
                     }
+                } else if (diagPktLogCount < 60) {
+                    diagPktLogCount++;
+                    writeLog("[TUN-TCP-NONLOCAL] src=%s -> dst=%s:%d",
+                            CommonMethods.ipIntToString(ipHeader.getSourceIP()),
+                            CommonMethods.ipIntToString(ipHeader.getDestinationIP()),
+                            tcpHeader.getDestinationPort() & 0xFFFF);
                 }
                 break;
             case IPHeader.UDP:
                 UDPHeader udpHeader = m_UDPHeader;
                 udpHeader.m_Offset = ipHeader.getHeaderLength();
-                if (ipHeader.getSourceIP() == LOCAL_IP && udpHeader.getDestinationPort() == 53) {
+                int dstPort = udpHeader.getDestinationPort() & 0xFFFF;
+                if (ipHeader.getSourceIP() == LOCAL_IP && dstPort == 53) {
                     m_DNSBuffer.clear();
                     m_DNSBuffer.limit(ipHeader.getDataLength() - 8);
                     DnsPacket dnsPacket = DnsPacket.FromBytes(m_DNSBuffer);
@@ -281,6 +300,8 @@ public class LocalVpnService extends VpnService implements Runnable {
                         m_DnsProxy.onDnsRequestReceived(ipHeader, udpHeader, dnsPacket);
                     }
                 }
+                break;
+            default:
                 break;
         }
     }
@@ -332,6 +353,7 @@ public class LocalVpnService extends VpnService implements Runnable {
                             int ipInt = CommonMethods.readInt(b, 0);
                             if (!ProxyConfig.isFakeIP(ipInt)) {
                                 ProxyConfig.Instance.addWahlapIP(ipInt);
+                                ProxyConfig.Instance.putRealHostAddress("tgk-wcaime.wahlap.com", a);
                                 out.add(a.getHostAddress());
                             }
                         }
@@ -375,11 +397,8 @@ public class LocalVpnService extends VpnService implements Runnable {
             builder.addRoute(wIp, 32);
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            try {
-                builder.addDisallowedApplication(getPackageName());
-            } catch (Exception ignore) {}
-        }
+        // Do NOT exclude getPackageName() via addDisallowedApplication():
+        // TcpProxyServer runs in this process and MUST send SYN-ACK back into tun0 (26.25.x.x).
 
         Intent intent = new Intent(this, RatingActivity.class);
         int piFlags = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
@@ -390,8 +409,10 @@ public class LocalVpnService extends VpnService implements Runnable {
 
         ParcelFileDescriptor pfdDescriptor = builder.establish();
         onStatusChanged(ProxyConfig.Instance.getSessionName() + " connected", true);
-        writeLog("VPN 已就绪（仅接管 wahlap.com + DNS %s，上游=%s）",
-                vpnDns, activeDns != null ? activeDns.getHostAddress() : "223.5.5.5");
+        diagPktLogCount = 0;
+        diagIpv6LogCount = 0;
+        writeLog("VPN 已就绪（目标 IP=%s，上游 DNS=%s）",
+                wahlapIps.toString(), activeDns != null ? activeDns.getHostAddress() : "223.5.5.5");
         return pfdDescriptor;
     }
 

@@ -25,6 +25,8 @@ public class CrawlerCaller {
     private static volatile WechatCrawlerListener listener;
     private static volatile Context appContext;
     private static volatile String activeGameMode = GAME_MAIMAI;
+    private static String lastAuthUrl = null;
+    private static long lastAuthTimeMs = 0L;
 
     public static void setGameMode(String mode) {
         activeGameMode = GAME_CHUNITHM.equals(mode) ? GAME_CHUNITHM : GAME_MAIMAI;
@@ -94,11 +96,22 @@ public class CrawlerCaller {
     }
 
     public static void fetchData(final String authUrl) {
+        long now = System.currentTimeMillis();
+        synchronized (CrawlerCaller.class) {
+            if (authUrl != null && authUrl.equals(lastAuthUrl) && (now - lastAuthTimeMs) < 15000L) {
+                return;
+            }
+            lastAuthUrl = authUrl;
+            lastAuthTimeMs = now;
+        }
         new Thread(new Runnable() {
             public void run() {
                 try {
                     Thread.sleep(3000);
                     LocalVpnService.IsRunning = false;
+                    if (RootProxyManager.IsRunning) {
+                        RootProxyManager.stop();
+                    }
                     Thread.sleep(3000);
                 } catch (InterruptedException e) {
                     onError(e);

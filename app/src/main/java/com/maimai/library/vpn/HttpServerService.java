@@ -1,7 +1,12 @@
 package com.maimai.library.vpn;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
 
@@ -9,6 +14,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -59,16 +65,46 @@ public class HttpServerService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        startAsForeground();
         ensureServers();
         if (authServer != null) authServer.start();
         if (redirectServer != null) redirectServer.start();
         return START_STICKY;
     }
 
+    private void startAsForeground() {
+        try {
+            String chId = "maimai_proxy_fg";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null && nm.getNotificationChannel(chId) == null) {
+                    NotificationChannel ch = new NotificationChannel(chId, "传分代理服务", NotificationManager.IMPORTANCE_LOW);
+                    nm.createNotificationChannel(ch);
+                }
+            }
+            Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(this, chId)
+                    : new Notification.Builder(this);
+            Notification notif = nb.setContentTitle("maimai library 传分代理运行中")
+                    .setContentText("正在监听本地授权与回调端口")
+                    .setSmallIcon(android.R.drawable.stat_sys_upload)
+                    .setOngoing(true)
+                    .build();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(1047, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(1047, notif);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "startForeground skipped: " + e.getMessage());
+        }
+    }
+
     @Override
     public void onDestroy() {
         if (authServer != null) authServer.stop();
         if (redirectServer != null) redirectServer.stop();
+        try { stopForeground(true); } catch (Exception ignore) {}
         super.onDestroy();
     }
 
@@ -81,7 +117,7 @@ public class HttpServerService extends Service {
         MiniServer(int port, boolean isAuth) throws IOException {
             this.ss = new ServerSocket();
             this.ss.setReuseAddress(true);
-            this.ss.bind(new InetSocketAddress(port));
+            this.ss.bind(new InetSocketAddress(InetAddress.getByAddress(new byte[]{0, 0, 0, 0}), port));
             this.isAuth = isAuth;
         }
 
@@ -116,15 +152,24 @@ public class HttpServerService extends Service {
                 s.setSoTimeout(15000);
                 BufferedReader br = new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8"));
                 String reqLine = br.readLine();
+                if (reqLine == null || reqLine.trim().isEmpty()) {
+                    return;
+                }
+                String hostHdr = "";
                 String line;
                 while ((line = br.readLine()) != null && !line.isEmpty()) {
-                    // consume headers
+                    if (line.toLowerCase(java.util.Locale.ENGLISH).startsWith("host:")) {
+                        hostHdr = line.trim();
+                    }
                 }
+                String peer = String.valueOf(s.getRemoteSocketAddress());
+                String rawTarget = "/";
                 String path = "/";
                 if (reqLine != null) {
                     String[] parts = reqLine.split(" ");
                     if (parts.length >= 2) {
-                        path = parts[1];
+                        rawTarget = parts[1];
+                        path = rawTarget;
                         int q = path.indexOf('?');
                         if (q >= 0) path = path.substring(0, q);
                     }
@@ -136,17 +181,20 @@ public class HttpServerService extends Service {
                     return;
                 }
                 if (isAuth) {
-                    if ("/auth".equals(path)) {
-                        serveOAuthRedirect(os, "收到微信链接访问 /auth，正在获取 OAuth 授权地址...");
-                    } else {
-                        CrawlerCaller.writeLog("收到初始链接访问 (" + path + ")，跳转本地 /auth...");
-                        String loc = "http://127.0.0.1:" + AUTH_PORT + "/auth?random=" + System.currentTimeMillis();
-                        writeResp(os, "302 Found", "text/html; charset=UTF-8", loc, "");
-                    }
+                    serveOAuthRedirect(os, "收到微信链接访问 (" + path + ")，正在获取 OAuth 授权地址...");
                 } else {
                     if (path != null && path.startsWith("/wc_auth/start")) {
-                        serveOAuthRedirect(os, "收到双开隧道链接访问 (" + path + ")，正在获取 OAuth 授权地址...");
+                        serveOAuthRedirect(os, "收到隧道/Root 链接访问 (" + path + ")，正在获取 OAuth 授权地址...");
                     } else {
+                        if (path != null && (path.startsWith("/wc_auth/oauth/callback/maimai-dx")
+                                || path.startsWith("/wc_auth/oauth/callback/chunithm"))) {
+                            String hostOnly = hostHdr.replaceFirst("(?i)^host:\\s*", "").trim();
+                            int portColon = hostOnly.indexOf(':');
+                            if (portColon > 0) hostOnly = hostOnly.substring(0, portColon);
+                            if (hostOnly.isEmpty()) hostOnly = "tgk-wcaime.wahlap.com";
+                            String fullUrl = "http://" + hostOnly + (rawTarget.startsWith("/") ? rawTarget : "/" + rawTarget);
+                            CrawlerCaller.fetchData(fullUrl);
+                        }
                         CrawlerCaller.writeLog("微信授权完成并命中本地回调页");
                         String html = "<html><meta charset=\"utf-8\"><body><h1>登录信息已获取,可关闭该窗口并请切回到更新器等待分数上传!</h1></body></html>"
                                 + "<script>alert('登录信息已获取,请切回到更新器等待分数上传!');</script>";

@@ -32,10 +32,15 @@ public class TunnelFactory {
             return new HttpCapturerTunnel(
                     new InetSocketAddress("127.0.0.1", HttpServerService.REDIRECT_PORT), selector);
         } else {
-            if (destAddress.isUnresolved())
+            if (destAddress.isUnresolved()) {
+                java.net.InetAddress realIp = ProxyConfig.Instance.getRealHostAddress(host);
+                if (realIp != null) {
+                    return new RawTunnel(new InetSocketAddress(realIp, destAddress.getPort()), selector);
+                }
                 return new RawTunnel(new InetSocketAddress(host, destAddress.getPort()), selector);
-            else
+            } else {
                 return new RawTunnel(destAddress, selector);
+            }
         }
     }
 

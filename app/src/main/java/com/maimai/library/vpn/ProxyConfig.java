@@ -2,11 +2,13 @@ package com.maimai.library.vpn;
 
 import android.content.Context;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 public class ProxyConfig {
@@ -22,6 +24,7 @@ public class ProxyConfig {
     ArrayList<Config> m_ProxyList;
     HashMap<String, Boolean> m_DomainMap;
     private final Set<Integer> m_WahlapRealIps = new HashSet<>();
+    private final Map<String, InetAddress> m_RealHostAddresses = new HashMap<>();
 
     int m_dns_ttl = 10;
     String m_welcome_info = Constant.TAG;
@@ -120,10 +123,22 @@ public class ProxyConfig {
 
     public synchronized void clearWahlapIPs() {
         m_WahlapRealIps.clear();
+        m_RealHostAddresses.clear();
     }
 
     public synchronized void addWahlapIP(int ip) {
         m_WahlapRealIps.add(ip);
+    }
+
+    public synchronized void putRealHostAddress(String host, InetAddress addr) {
+        if (host != null && addr != null) {
+            m_RealHostAddresses.put(host.toLowerCase(Locale.ENGLISH), addr);
+        }
+    }
+
+    public synchronized InetAddress getRealHostAddress(String host) {
+        if (host == null) return null;
+        return m_RealHostAddresses.get(host.toLowerCase(Locale.ENGLISH));
     }
 
     public synchronized boolean isWahlapIP(int ip) {

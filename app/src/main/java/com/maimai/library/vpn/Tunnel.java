@@ -105,11 +105,15 @@ public abstract class Tunnel {
             if (m_InnerChannel.finishConnect()) {
                 onConnected(ByteBuffer.allocate(2048));
             } else {
-                // LocalVpnService.Instance.writeLog("Error: connect to %s failed.", m_ServerEP);
+                if (LocalVpnService.Instance != null) {
+                    LocalVpnService.Instance.writeLog("[TCP-CONN-FAIL] %s", String.valueOf(m_ServerEP));
+                }
                 this.dispose();
             }
         } catch (Exception e) {
-            // LocalVpnService.Instance.writeLog("Error: connect to %s failed: %s", m_ServerEP, e);
+            if (LocalVpnService.Instance != null) {
+                LocalVpnService.Instance.writeLog("[TCP-CONN-ERR] %s -> %s", String.valueOf(m_ServerEP), e.toString());
+            }
             this.dispose();
         }
     }

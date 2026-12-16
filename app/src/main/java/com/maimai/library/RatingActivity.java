@@ -8,6 +8,7 @@ import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -34,6 +35,7 @@ import android.widget.Toast;
 import com.maimai.library.vpn.CrawlerCaller;
 import com.maimai.library.vpn.HttpServerService;
 import com.maimai.library.vpn.LocalVpnService;
+import com.maimai.library.vpn.RootProxyManager;
 
 import java.text.SimpleDateFormat;
 import java.util.HashSet;
@@ -51,6 +53,7 @@ public class RatingActivity extends Activity implements
 
     private TextView accountText, proberLoginBtn, proberQueryBtn, proberProxyBtn;
     private TextView chuniKeyBadge, chuniProxyBtn, chuniProxySimpleText;
+    private CheckBox rootProxyCb, chuniRootProxyCb;
     private LinearLayout proxyStatusGroup, chuniProxyStatusGroup;
     private TextView proxySimpleText;
     private ProgressBar proxyIndicator, chuniProxyIndicator;
@@ -127,7 +130,7 @@ public class RatingActivity extends Activity implements
     @Override protected void onResume() {
         super.onResume();
         refreshAccountState();
-        refreshProxyButton(LocalVpnService.IsRunning);
+        refreshProxyButton(isProxyRunning());
     }
 
     @Override protected void onDestroy() {
@@ -177,6 +180,37 @@ public class RatingActivity extends Activity implements
                 chuniKeyBadge.setBackground(UiTheme.round(this, UiTheme.TERTIARY_CONTAINER, 12, 0));
             }
         }
+        boolean useRoot = ProberPrefs.getUseRootProxy(this);
+        if (rootProxyCb != null) rootProxyCb.setChecked(useRoot);
+        if (chuniRootProxyCb != null) chuniRootProxyCb.setChecked(useRoot);
+    }
+
+    private boolean isProxyRunning() {
+        return LocalVpnService.IsRunning || RootProxyManager.IsRunning;
+    }
+
+    private CheckBox makeRootModeToggle() {
+        final CheckBox cb = new CheckBox(this);
+        cb.setText("Root 免 VPN 模式（双开可用）");
+        cb.setTextColor(0xFF1F2B46);
+        cb.setTextSize(12.5f);
+        cb.setSingleLine(true);
+        cb.setPadding(dp(4), dp(2), dp(4), dp(2));
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            int[][] states = new int[][]{{android.R.attr.state_checked}, {}};
+            int[] colors = new int[]{UiTheme.PRIMARY, 0xFF3E4F73};
+            cb.setButtonTintList(new ColorStateList(states, colors));
+        }
+        cb.setChecked(ProberPrefs.getUseRootProxy(this));
+        cb.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean checked = cb.isChecked();
+                ProberPrefs.setUseRootProxy(RatingActivity.this, checked);
+                if (rootProxyCb != null && rootProxyCb != cb) rootProxyCb.setChecked(checked);
+                if (chuniRootProxyCb != null && chuniRootProxyCb != cb) chuniRootProxyCb.setChecked(checked);
+            }
+        });
+        return cb;
     }
 
     private void refreshProxyButton(boolean running) {
@@ -284,6 +318,9 @@ public class RatingActivity extends Activity implements
         f2dBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { startActivity(new Intent(RatingActivity.this, FinaleToDxActivity.class)); }
         });
+
+        rootProxyCb = makeRootModeToggle();
+        card.addView(rootProxyCb, topMarginLp(6));
 
         // Row 4: 开启代理 + 日志 + 传分帮助
         LinearLayout r4 = new LinearLayout(this);
@@ -422,6 +459,9 @@ public class RatingActivity extends Activity implements
             chipFlow.addView(chip);
         }
         card.addView(chipFlow, cflp);
+
+        chuniRootProxyCb = makeRootModeToggle();
+        card.addView(chuniRootProxyCb, topMarginLp(6));
 
         LinearLayout actionRow = new LinearLayout(this);
         actionRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -825,13 +865,24 @@ public class RatingActivity extends Activity implements
         return dfReady || lxReady;
     }
 
+    private void stopAllProxyServices() {
+        LocalVpnService.IsRunning = false;
+        RootProxyManager.stop();
+        stopService(new Intent(this, HttpServerService.class));
+        refreshProxyButton(false);
+    }
+
     private void onToggleProxy() {
-        if (!LocalVpnService.IsRunning) {
+        if (!isProxyRunning()) {
             if (!hasValidUploadTarget()) {
                 Toast.makeText(this, "请先登录水鱼账号，或在设置中填写落雪密钥并开启上传目标", Toast.LENGTH_LONG).show();
                 return;
             }
             CrawlerCaller.setGameMode(CrawlerCaller.GAME_MAIMAI);
+            if (ProberPrefs.getUseRootProxy(this)) {
+                startRootProxyServices();
+                return;
+            }
             Intent vpnIntent = VpnService.prepare(this);
             if (vpnIntent == null) {
                 startProxyServices();
@@ -839,14 +890,12 @@ public class RatingActivity extends Activity implements
                 startActivityForResult(vpnIntent, REQ_VPN);
             }
         } else {
-            LocalVpnService.IsRunning = false;
-            stopService(new Intent(this, HttpServerService.class));
-            refreshProxyButton(false);
+            stopAllProxyServices();
         }
     }
 
     private void onToggleChuniProxy() {
-        if (!LocalVpnService.IsRunning) {
+        if (!isProxyRunning()) {
             String lxTok = ProberPrefs.getLxnsToken(this);
             if (lxTok.isEmpty()) {
                 Toast.makeText(this, "请先填写落雪个人 API 密钥", Toast.LENGTH_SHORT).show();
@@ -854,6 +903,10 @@ public class RatingActivity extends Activity implements
                 return;
             }
             CrawlerCaller.setGameMode(CrawlerCaller.GAME_CHUNITHM);
+            if (ProberPrefs.getUseRootProxy(this)) {
+                startRootProxyServices();
+                return;
+            }
             Intent vpnIntent = VpnService.prepare(this);
             if (vpnIntent == null) {
                 startProxyServices();
@@ -861,9 +914,7 @@ public class RatingActivity extends Activity implements
                 startActivityForResult(vpnIntent, REQ_VPN);
             }
         } else {
-            LocalVpnService.IsRunning = false;
-            stopService(new Intent(this, HttpServerService.class));
-            refreshProxyButton(false);
+            stopAllProxyServices();
         }
     }
 
@@ -903,8 +954,9 @@ public class RatingActivity extends Activity implements
                 + "①. 点击「开启代理（中二微信传分 · 落雪）」，首次使用请允许 VPN 权限；App 会自动复制授权链接并跳转微信\n\n"
                 + "②. 在微信任意聊天窗口（如文件传输助手）粘贴发送并点击打开该链接\n\n"
                 + "③. 等待网页提示「登录信息已获取」后返回 App，即可自动串行抓取 CHUNITHM-NET 成绩及玩家资料并上传至落雪\n\n"
-                + "多开 / 分身微信打不开链接？\n"
-                + "• 若在系统双开/分身微信打不开 127.0.0.2，请先点页面「日志 -> 复制双开专用链接」（走 VPN 隧道，不依赖跨用户回环），或尝试「复制 127.0.0.1」；若分身完全未走主空间 VPN，请使用原版微信或将本 App 一并双开。";
+                + "代理模式说明：\n"
+                + "• 未 Root / 原版微信：保持不勾选「Root 免 VPN 模式」，直接点击开启代理走本地 VPN 传分；\n"
+                + "• 已 Root / 系统双开微信（澎湃 OS 4 / Android 17）：勾选「Root 免 VPN 模式（双开可用）」并授予 Root 权限，无需开启 VPN 即可传分。";
         UiTheme.showGlassMessage(this, "中二传分帮助", msg, "知道了");
     }
 
@@ -913,6 +965,34 @@ public class RatingActivity extends Activity implements
         if (requestCode == REQ_VPN && resultCode == RESULT_OK) {
             startProxyServices();
         }
+    }
+
+    private void startRootProxyServices() {
+        if (proxyStatusGroup != null) proxyStatusGroup.setVisibility(View.VISIBLE);
+        if (chuniProxyStatusGroup != null) chuniProxyStatusGroup.setVisibility(View.VISIBLE);
+        if (proxyIndicator != null) proxyIndicator.setVisibility(View.INVISIBLE);
+        if (chuniProxyIndicator != null) chuniProxyIndicator.setVisibility(View.INVISIBLE);
+        startService(new Intent(this, HttpServerService.class));
+        RootProxyManager.start(this, new RootProxyManager.StartCallback() {
+            @Override
+            public void onResult(boolean ok, String message) {
+                if (ok) {
+                    refreshProxyButton(true);
+                    String link = "http://tgk-wcaime.wahlap.com/wc_auth/start?r=" + System.currentTimeMillis();
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("copyText", link));
+                    }
+                    appendProxyLog("Root 代理已就绪，已复制链接: " + link);
+                    Toast.makeText(RatingActivity.this, "Root 免 VPN 代理已开启，已复制授权链接", Toast.LENGTH_LONG).show();
+                    openWechat();
+                } else {
+                    stopService(new Intent(RatingActivity.this, HttpServerService.class));
+                    refreshProxyButton(false);
+                    Toast.makeText(RatingActivity.this, "Root 代理启动失败：" + (message != null ? message : "请检查 Root 授权"), Toast.LENGTH_LONG).show();
+                }
+            }
+        });
     }
 
     private void startProxyServices() {
@@ -948,7 +1028,7 @@ public class RatingActivity extends Activity implements
         if (proxyIndicator != null) proxyIndicator.setVisibility(View.INVISIBLE);
         if (chuniProxyIndicator != null) chuniProxyIndicator.setVisibility(View.INVISIBLE);
         appendProxyLog("代理已启动，链接已复制: " + link);
-        Toast.makeText(this, "已复制链接，请在微信中粘贴并打开；双开打不开请点「日志」复制双开链接", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "已复制链接，请在微信中粘贴并打开", Toast.LENGTH_SHORT).show();
     }
 
     private void openWechat() {
@@ -964,6 +1044,9 @@ public class RatingActivity extends Activity implements
     private void appendProxyLog(String msg) {
         String ts = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(System.currentTimeMillis());
         String line = "[" + ts + "] " + msg;
+        if (proxyLogBuf.length() > 30000) {
+            proxyLogBuf.delete(0, proxyLogBuf.length() - 15000);
+        }
         proxyLogBuf.append(line).append('\n');
         if (logDialogTextView != null) logDialogTextView.setText(proxyLogBuf.toString());
         if (proxySimpleText != null) proxySimpleText.setText(line);
@@ -1004,16 +1087,14 @@ public class RatingActivity extends Activity implements
     @Override public void onFinishUpdate() {
         if (proxyIndicator != null) proxyIndicator.setVisibility(View.INVISIBLE);
         if (chuniProxyIndicator != null) chuniProxyIndicator.setVisibility(View.INVISIBLE);
-        stopService(new Intent(this, HttpServerService.class));
-        refreshProxyButton(false);
+        stopAllProxyServices();
     }
 
     @Override public void onError(Exception e) {
         appendProxyLog(String.valueOf(e));
         if (proxyIndicator != null) proxyIndicator.setVisibility(View.INVISIBLE);
         if (chuniProxyIndicator != null) chuniProxyIndicator.setVisibility(View.INVISIBLE);
-        stopService(new Intent(this, HttpServerService.class));
-        refreshProxyButton(false);
+        stopAllProxyServices();
     }
 
     private void showHelpDialog() {
@@ -1026,61 +1107,32 @@ public class RatingActivity extends Activity implements
                 + "②. 在微信中将复制的链接发送至任意聊天窗口（如文件传输助手）\n\n"
                 + "③. 点击该链接，等待网页提示“登录信息已获取”后，返回 App 即可\n\n"
                 + "④. App 会按设置中勾选的难度与目标平台自动抓取成绩：水鱼端提交至 pageparser，落雪端自动同步玩家信息、最近游玩及各难度页面至 /api/v0/user/maimai/player/html（及 scores 接口）\n\n"
-                + "多开 / 分身微信打不开链接？\n"
-                + "• 若在分身微信打不开 127.0.0.2，请先点「日志 -> 复制双开专用链接」（经 VPN 隧道捕获，无需跨用户访问本地回环）或「复制 127.0.0.1」；若仍无法响应，建议改用原版微信或将本 App 双开使用。";
+                + "代理模式说明：\n"
+                + "• 未 Root / 原版微信：保持不勾选「Root 免 VPN 模式」，直接点击开启代理走本地 VPN 传分；\n"
+                + "• 已 Root / 系统双开微信（澎湃 OS 4 / Android 17）：勾选「Root 免 VPN 模式（双开可用）」并授予 Root 权限，无需开启 VPN 即可传分。";
         UiTheme.showGlassMessage(this, "传分帮助", msg, "知道了");
     }
 
     private void showLogDialog() {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-
-        TextView copyDualBtn = UiTheme.makeBtn(this, "复制双开专用链接", false);
-        copyDualBtn.setTextSize(11.5f);
-        copyDualBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
-        copyDualBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                String dual = "http://tgk-wcaime.wahlap.com/wc_auth/start?r=" + System.currentTimeMillis();
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null) {
-                    cm.setPrimaryClip(ClipData.newPlainText("copyText", dual));
-                }
-                Toast.makeText(RatingActivity.this, "已复制双开链接 (wahlap 隧道)", Toast.LENGTH_SHORT).show();
-            }
-        });
-
-        TextView copyAltBtn = UiTheme.makeBtn(this, "复制 127.0.0.1", false);
-        copyAltBtn.setTextSize(11.5f);
-        copyAltBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
-        copyAltBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                String alt = "http://127.0.0.1:" + HttpServerService.AUTH_PORT + "/auth?r=" + System.currentTimeMillis();
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null) {
-                    cm.setPrimaryClip(ClipData.newPlainText("copyText", alt));
-                }
-                Toast.makeText(RatingActivity.this, "已复制 127.0.0.1 备用链接", Toast.LENGTH_SHORT).show();
-            }
-        });
-
-        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f);
-        LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        b2.leftMargin = dp(8);
-        btnRow.addView(copyDualBtn, b1);
-        btnRow.addView(copyAltBtn, b2);
-        wrap.addView(btnRow);
-
+        ScrollView logScroll = new ScrollView(this);
         logDialogTextView = new TextView(this);
         logDialogTextView.setText(proxyLogBuf.length() == 0 ? "暂无日志（点击「开启代理」后将在此实时显示状态）" : proxyLogBuf.toString());
         logDialogTextView.setTextColor(0xFF23304A);
-        logDialogTextView.setTextSize(12.5f);
+        logDialogTextView.setTextSize(12f);
+        logDialogTextView.setTextIsSelectable(true);
         logDialogTextView.setMinHeight(dp(180));
-        wrap.addView(logDialogTextView, topMarginLp(10));
+        logScroll.addView(logDialogTextView);
 
-        UiTheme.showGlassDialog(this, "传分日志", wrap, "关闭", null, null);
+        UiTheme.showGlassDialog(this, "传分日志", logScroll, "复制全部日志", new Runnable() {
+            public void run() {
+                String all = proxyLogBuf.length() == 0 ? "暂无日志" : proxyLogBuf.toString();
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("maimaiLog", all));
+                }
+                Toast.makeText(RatingActivity.this, "已复制全部日志", Toast.LENGTH_SHORT).show();
+            }
+        }, "关闭");
     }
 
     private void showProberSettingsDialog() {

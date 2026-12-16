@@ -25,7 +25,7 @@ public class DnsProxy implements Runnable {
     private short m_QueryID;
     private SparseArray<QueryState> m_QueryArray;
     private volatile InetAddress m_UpstreamDns;
-    private volatile boolean loggedFirstDns = false;
+    private int diagDnsLogCount = 0;
 
     public DnsProxy() throws IOException {
         m_QueryArray = new SparseArray<QueryState>();
@@ -152,6 +152,14 @@ public class DnsProxy implements Runnable {
         }
 
         if (state != null) {
+            int rcode = ipHeader.m_Data[31] & 0x0F;
+            if (rcode != 0 && diagDnsLogCount < 20) {
+                diagDnsLogCount++;
+                if (LocalVpnService.Instance != null) {
+                    LocalVpnService.Instance.writeLog("[DNS-R-ERR] id=%d rcode=%d len=%d",
+                            state.ClientQueryID & 0xFFFF, rcode, dnsLen);
+                }
+            }
             CommonMethods.writeShort(ipHeader.m_Data, 28, state.ClientQueryID);
             ipHeader.setSourceIP(state.RemoteIP);
             ipHeader.setDestinationIP(state.ClientIP);
@@ -199,12 +207,6 @@ public class DnsProxy implements Runnable {
                 udpHeader.setDestinationPort(sourcePort);
                 udpHeader.setTotalLength(8 + dnsPacket.Size);
                 LocalVpnService.Instance.sendUDPPacket(ipHeader, udpHeader);
-                if (!loggedFirstDns) {
-                    loggedFirstDns = true;
-                    if (LocalVpnService.Instance != null) {
-                        LocalVpnService.Instance.writeLog("FakeDNS 已接管域名: %s", question.Domain);
-                    }
-                }
                 return true;
             }
         }
@@ -252,11 +254,14 @@ public class DnsProxy implements Runnable {
                 } else {
                     Log.e(Constant.TAG, "VPN protect udp socket failed.");
                     if (LocalVpnService.Instance != null) {
-                        LocalVpnService.Instance.writeLog("DNS protect 失败，请检查系统 VPN 限制");
+                        LocalVpnService.Instance.writeLog("[DNS-ERR] protect(m_Client) 返回 false!");
                     }
                 }
             } catch (IOException e) {
                 Log.e(Constant.TAG, "protect", e);
+                if (LocalVpnService.Instance != null) {
+                    LocalVpnService.Instance.writeLog("[DNS-ERR] send %s failed: %s", targetIp.getHostAddress(), e.toString());
+                }
             }
         }
     }
