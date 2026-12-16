@@ -176,7 +176,7 @@ public class DataSourceManager {
     }
 
     private static String updateLibrarySync(Context ctx) throws Exception {
-        String raw = httpGet(URL_DXDATA, "MaimaiLibrary/1.0.10");
+        String raw = httpGet(URL_DXDATA, "MaimaiLibrary/1.1.0");
         JSONObject dx = new JSONObject(raw);
         JSONArray srcSongs = dx.optJSONArray("songs");
         if (srcSongs == null || srcSongs.length() < 100) {
@@ -356,9 +356,14 @@ public class DataSourceManager {
 
                     JSONObject osh = new JSONObject();
                     if (!sh.isNull("internalId")) osh.put("id", sh.optInt("internalId"));
-                    String typeUpper = "std".equals(rawType) ? "STD" : ("dx".equals(rawType) ? "DX" : rawType.toUpperCase(Locale.US));
+                    String typeUpper = "std".equals(rawType) ? "STD"
+                            : ("dx".equals(rawType) ? "DX"
+                            : ("utage".equals(rawType) ? "宴"
+                            : ("utage2p".equals(rawType) ? "BUDDY" : rawType.toUpperCase(Locale.US))));
                     osh.put("type", typeUpper);
-                    osh.put("typeName", "STD".equals(typeUpper) ? "标准" : ("DX".equals(typeUpper) ? "DX（でらっくす）" : typeUpper));
+                    osh.put("typeName", "STD".equals(typeUpper) ? "标准"
+                            : ("DX".equals(typeUpper) ? "DX（でらっくす）"
+                            : ("宴".equals(typeUpper) ? "宴会場" : typeUpper)));
                     osh.put("diff", formatDiff(rawDiff));
                     osh.put("color", diffColor(rawDiff));
                     osh.put("level", sh.optString("level", ""));
@@ -489,7 +494,7 @@ public class DataSourceManager {
             } catch (Exception ignore) {}
         }
         if (musicJson == null) {
-            String fallback = httpGet(URL_DF_MUSIC_DATA, "MaimaiLibrary/1.0.10");
+            String fallback = httpGet(URL_DF_MUSIC_DATA, "MaimaiLibrary/1.1.0");
             JSONArray check = new JSONArray(fallback);
             if (check.length() > 100) {
                 musicJson = fallback;

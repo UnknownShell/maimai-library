@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 public class LxnsApi {
 
     public static final String BASE = "https://maimai.lxns.net";
-    private static final String UA = "maimai-library/1.0.10 (LXNS-Personal-Client)";
+    private static final String UA = "maimai-library/1.1.0 (LXNS-Personal-Client)";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static class HttpResult {

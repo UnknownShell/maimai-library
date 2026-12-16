@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
 
     static final int BG = 0xFF0E1119, CARD = 0xFF1A2138, LINE = 0xFF2B3554,
             TEXT = 0xFFE8ECF7, MUTED = 0xFF93A0C0, ACCENT = 0xFFFF5FA2, DIM = 0xFF68738F;
-    static final String VERSION_NAME = "1.0.10";
+    static final String VERSION_NAME = "1.1.0";
     private static final int REQ_BACKUP_EXPORT = 4301;
     private static final int REQ_BACKUP_IMPORT = 4302;
 
@@ -384,7 +384,6 @@ public class MainActivity extends Activity {
         typeOptions.add("全部类型");
         typeOptions.add("DX");
         typeOptions.add("STD");
-        typeOptions.add("宴");
         typeOptions.add("BUDDY");
         spType = makeSpinner(typeOptions);
 
@@ -1299,9 +1298,13 @@ public class MainActivity extends Activity {
             if (cat != null && !s.category.equals(cat)) continue;
             if (ver != null && !ver.equals(s.version)) continue;
             if (typ != null) {
-                boolean has = false;
-                for (Model.Sheet sh : s.sheets) if (typ.equals(sh.type)) { has = true; break; }
-                if (!has) continue;
+                if ("BUDDY".equals(typ)) {
+                    if (s.title == null || (!s.title.startsWith("[協]") && !s.title.startsWith("[协]"))) continue;
+                } else {
+                    boolean has = false;
+                    for (Model.Sheet sh : s.sheets) if (typ.equals(sh.type)) { has = true; break; }
+                    if (!has) continue;
+                }
             }
             if (tagId >= 0) {
                 if (!s.tagIds.contains(tagId)) continue;
@@ -1476,6 +1479,7 @@ public class MainActivity extends Activity {
             }
 
             // async cover + fallback initial
+            coverBox.setBackground(round(0xFF0B0E16, 12, 0));
             final String titleStr = s.title;
             final TextView iniRef = ini;
             final FrameLayout boxRef = coverBox;

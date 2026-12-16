@@ -104,6 +104,9 @@ public class Covers {
             }
             if (dfId > 0) {
                 byte[] img = downloadCoverBytes(dfId);
+                if ((img == null || img.length <= 100) && dfId >= 100000) {
+                    img = downloadCoverBytes(dfId % 100000);
+                }
                 if (img != null && img.length > 100) {
                     if (!dir.exists()) dir.mkdirs();
                     try (FileOutputStream fos = new FileOutputStream(cacheFile)) {

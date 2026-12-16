@@ -194,7 +194,10 @@ public class Model {
                     JSONObject so = shs.getJSONObject(k);
                     Sheet sh = new Sheet();
                     sh.id = so.isNull("id") ? -1 : so.optInt("id", -1);
-                    sh.type = so.optString("type");
+                    String rawShType = so.optString("type");
+                    if ("UTAGE".equalsIgnoreCase(rawShType)) rawShType = "宴";
+                    else if ("UTAGE2P".equalsIgnoreCase(rawShType)) rawShType = "BUDDY";
+                    sh.type = rawShType;
                     sh.typeName = so.optString("typeName");
                     sh.diff = so.optString("diff");
                     sh.color = so.optString("color", "#8695b8");
