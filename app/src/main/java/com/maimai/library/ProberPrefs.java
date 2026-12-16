@@ -156,10 +156,10 @@ public class ProberPrefs {
     }
 
     public static String getB50Theme(Context c) {
-        return settings(c).getString("b50_theme", "default");
+        return settings(c).getString("b50_theme", "circle_2027");
     }
     public static void setB50Theme(Context c, String theme) {
-        settings(c).edit().putString("b50_theme", theme == null ? "default" : theme).apply();
+        settings(c).edit().putString("b50_theme", theme == null ? "circle_2027" : theme).apply();
     }
 
     public static String getUnionIconId(Context c) {

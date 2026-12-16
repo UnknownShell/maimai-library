@@ -348,6 +348,7 @@ public class ProberActivity extends Activity {
     private static String resolveThemeLabel(String key) {
         if ("union_1".equals(key)) return "Union · 拼贴";
         if ("union_2".equals(key)) return "Union · 粉蓝";
+        if ("circle_2027".equals(key)) return "CiRCLE";
         return CreateBest50.themeLabel(key);
     }
 
@@ -406,7 +407,8 @@ public class ProberActivity extends Activity {
         keys[1] = "union_2"; labels[1] = "Union 云端生成 · Prism 经典粉蓝";
         for (int i = 0; i < CreateBest50.THEMES.length; i++) {
             keys[i + 2] = CreateBest50.THEMES[i];
-            labels[i + 2] = "本地模板 · " + CreateBest50.THEME_LABELS[i];
+            labels[i + 2] = "本地模板 · " + CreateBest50.THEME_LABELS[i]
+                    + ("circle_2027".equals(CreateBest50.THEMES[i]) ? " (默认)" : "");
         }
 
         for (int i = 0; i < keys.length; i++) {

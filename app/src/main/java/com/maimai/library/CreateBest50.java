@@ -39,8 +39,8 @@ import java.util.Map;
  */
 public class CreateBest50 {
 
-    public static final String[] THEMES = {"default", "circle", "buddies", "SatouEko", "yuzusoft"};
-    public static final String[] THEME_LABELS = {"默认 (Prism+)", "CiRCLE", "BUDDiES", "SatouEko", "Yuzusoft"};
+    public static final String[] THEMES = {"circle_2027", "default", "circle", "buddies", "SatouEko", "yuzusoft"};
+    public static final String[] THEME_LABELS = {"CiRCLE", "Prism+", "CiRCLE (旧版)", "BUDDiES", "SatouEko", "Yuzusoft"};
 
     private static final int CANVAS_W = 2200;
     private static final int CANVAS_H = 2500;
@@ -122,7 +122,8 @@ public class CreateBest50 {
     }
 
     private static Bitmap renderBitmap(Context ctx, List<ProberRecord> oldList, List<ProberRecord> newList, String theme) {
-        if (theme == null || theme.isEmpty()) theme = "default";
+        if (theme == null || theme.isEmpty()) theme = "circle_2027";
+        boolean isCircle2027 = "circle_2027".equals(theme);
         boolean isSatou = "SatouEko".equals(theme);
         String scoreTheme = isSatou ? "SatouEko" : "default";
 
@@ -165,19 +166,30 @@ public class CreateBest50 {
 
         // 2. Frosted header panel (x=68..2132, y=42..330)
         Paint panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        panelPaint.setColor(0xC8FFFFFF);
+        panelPaint.setColor(isCircle2027 ? 0xD4FFF8FC : 0xC8FFFFFF);
         canvas.drawRoundRect(new RectF(MARGIN_X, 42f, CANVAS_W - MARGIN_X, 330f), 32f, 32f, panelPaint);
         Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(3f);
-        borderPaint.setColor(0xE8FFFFFF);
+        borderPaint.setColor(isCircle2027 ? 0xF5FFFFFF : 0xE8FFFFFF);
         canvas.drawRoundRect(new RectF(MARGIN_X, 42f, CANVAS_W - MARGIN_X, 330f), 32f, 32f, borderPaint);
 
-        // Player info: Top-left PRiSM PLUS logo + Rating Plate + Digits + Nameplate shifted right
-        Bitmap logoBmp = loadAssetCached(ctx, spriteCache, "union_b50/prism_plus_logo.png");
+        // Player info: Top-left theme logo + Rating Plate + Digits + Nameplate shifted right
+        boolean useCircleLogo = isCircle2027 || "circle".equals(theme);
+        Bitmap logoBmp = loadAssetCached(ctx, spriteCache,
+                useCircleLogo ? "union_b50/circle_logo.png" : "union_b50/prism_plus_logo.png");
         if (logoBmp != null) {
-            // 333x141 -> 396x168 centered vertically in header (y=42..330)
-            canvas.drawBitmap(logoBmp, null, new RectF(96f, 102f, 492f, 270f), null);
+            if (useCircleLogo) {
+                // 332x160 -> 412x198 centered vertically in header (y=42..330)
+                float lw = 412f;
+                float lh = lw * logoBmp.getHeight() / Math.max(1f, (float) logoBmp.getWidth());
+                float lx = 86f;
+                float ly = 42f + (288f - lh) / 2f;
+                canvas.drawBitmap(logoBmp, null, new RectF(lx, ly, lx + lw, ly + lh), null);
+            } else {
+                // 333x141 -> 396x168 centered vertically in header (y=42..330)
+                canvas.drawBitmap(logoBmp, null, new RectF(96f, 102f, 492f, 270f), null);
+            }
         }
 
         String nickname = ProberPrefs.getCustomNickname(ctx);
@@ -219,11 +231,11 @@ public class CreateBest50 {
         // Right-side summary badge on header
         tp.setTypeface(Typeface.DEFAULT_BOLD);
         tp.setTextAlign(Paint.Align.RIGHT);
-        tp.setColor(0xFF2B3553);
+        tp.setColor(isCircle2027 ? 0xFF3A234E : 0xFF2B3553);
         tp.setTextSize(38f);
         canvas.drawText("BEST 50 · " + themeLabel(theme), CANVAS_W - MARGIN_X - 38f, 124f, tp);
         tp.setTypeface(Typeface.DEFAULT);
-        tp.setColor(0xFF535D75);
+        tp.setColor(isCircle2027 ? 0xFF5D466D : 0xFF535D75);
         tp.setTextSize(24f);
         String nowStr = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(new Date());
         canvas.drawText("maimai library  |  " + nowStr, CANVAS_W - MARGIN_X - 38f, 168f, tp);
@@ -241,7 +253,7 @@ public class CreateBest50 {
             if (r.fc != null && r.fc.startsWith("ap")) apCount++;
         }
         tp.setTextSize(24f);
-        tp.setColor(0xFF3D4B7A);
+        tp.setColor(isCircle2027 ? 0xFFC02572 : 0xFF3D4B7A);
         canvas.drawText(String.format(Locale.CHINA, "SSS+: %d   |   SSS及以上: %d   |   AP/AP+: %d",
                 countSssPlus(filteredOld, oldLimit) + countSssPlus(filteredNew, newLimit), sssCount, apCount),
                 CANVAS_W - MARGIN_X - 38f, 224f, tp);
@@ -249,7 +261,7 @@ public class CreateBest50 {
 
         // 3. B35 Section Banner (y=354..398)
         drawSectionHeader(canvas, MARGIN_X, 354f, CANVAS_W - MARGIN_X * 2f,
-                String.format(Locale.CHINA, "BEST 35  ·  旧版本乐曲 (Sum %d · Avg %.1f)", oldSum, oldAvgRa));
+                String.format(Locale.CHINA, "BEST 35  ·  旧版本乐曲 (Sum %d · Avg %.1f)", oldSum, oldAvgRa), isCircle2027);
 
         // B35 7x5 Grid (start y=412, pitchY=176 -> ends at 412 + 7*160 + 6*16 = 1628)
         float b35StartY = 412f;
@@ -263,7 +275,7 @@ public class CreateBest50 {
 
         // 4. B15 Section Banner (y=1652..1696)
         drawSectionHeader(canvas, MARGIN_X, 1652f, CANVAS_W - MARGIN_X * 2f,
-                String.format(Locale.CHINA, "BEST 15  ·  当前版本新曲 (Sum %d · Avg %.1f)", newSum, newAvgRa));
+                String.format(Locale.CHINA, "BEST 15  ·  当前版本新曲 (Sum %d · Avg %.1f)", newSum, newAvgRa), isCircle2027);
 
         // B15 3x5 Grid (start y=1710, pitchY=176 -> ends at 1710 + 3*160 + 2*16 = 2222)
         float b15StartY = 1710f;
@@ -277,11 +289,18 @@ public class CreateBest50 {
 
         // 5. Footer Watermark pill (y=2248..2298)
         Paint footBg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        footBg.setColor(0xBEFFFFFF);
+        footBg.setColor(isCircle2027 ? 0xD6FFF8FC : 0xBEFFFFFF);
         canvas.drawRoundRect(new RectF(820f, 2248f, 1380f, 2298f), 25f, 25f, footBg);
+        if (isCircle2027) {
+            Paint footBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
+            footBorder.setStyle(Paint.Style.STROKE);
+            footBorder.setStrokeWidth(2.5f);
+            footBorder.setColor(0x99F03B8C);
+            canvas.drawRoundRect(new RectF(820f, 2248f, 1380f, 2298f), 25f, 25f, footBorder);
+        }
         tp.setTextAlign(Paint.Align.CENTER);
         tp.setTypeface(Typeface.DEFAULT_BOLD);
-        tp.setColor(0xFF2D3652);
+        tp.setColor(isCircle2027 ? 0xFF3A234E : 0xFF2D3652);
         tp.setTextSize(24f);
         canvas.drawText("Generated by maimai library", CANVAS_W / 2f, 2281f, tp);
         tp.setTextAlign(Paint.Align.LEFT);
@@ -312,10 +331,13 @@ public class CreateBest50 {
         return c;
     }
 
-    private static void drawSectionHeader(Canvas canvas, float x, float y, float w, String label) {
+    private static void drawSectionHeader(Canvas canvas, float x, float y, float w, String label, boolean isCircle2027) {
         Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        int[] gradColors = isCircle2027
+                ? new int[]{0xE6F03B8C, 0xD4B055CC, 0xB8FFFFFF}
+                : new int[]{0xD84F5E9E, 0xCC7B58A8, 0xB8FFFFFF};
         bg.setShader(new LinearGradient(x, y, x + w, y,
-                new int[]{0xD84F5E9E, 0xCC7B58A8, 0xB8FFFFFF},
+                gradColors,
                 new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawRoundRect(new RectF(x, y, x + w, y + 44f), 22f, 22f, bg);
 
