@@ -67,7 +67,8 @@ public class VersionCheckActivity extends Activity {
             new VersionDef("舞萌DX 2023", "maimai でらっくす FESTiVAL", "prober/maimaidx_2023.png", "FESTiVAL (祭)", "FESTiVAL+ (祝)"),
             new VersionDef("舞萌DX 2024", "maimai でらっくす BUDDiES", "prober/maimaidx_2024.png", "BUDDiES (双)", "BUDDiES+ (宴)"),
             new VersionDef("舞萌DX 2025", "maimai でらっくす PRiSM", "prober/maimaidx_2025.png", "PRiSM (鏡)"),
-            new VersionDef("舞萌DX 2026", "maimai でらっくす PRiSM PLUS", "prober/maimaidx_2026.png", "PRiSM+ (彩)")
+            new VersionDef("舞萌DX 2026", "maimai でらっくす PRiSM PLUS", "prober/maimaidx_2026.png", "PRiSM+ (彩)"),
+            new VersionDef("舞萌DX 2027", "舞萌DX 2027", "union_b50/circle_logo.png", "CiRCLE (丸)", "CiRCLE+", "MAGiCAL")
     };
 
     private static final PorterDuffColorFilter DIM_FILTER =
@@ -405,9 +406,14 @@ public class VersionCheckActivity extends Activity {
     }
 
     private boolean matchesVersion(Model.Song s, Model.Sheet master, VersionDef vd) {
+        if (Model.hasCnDatabase()) {
+            String cf = Model.cnFromStrict(master.id);
+            if (cf == null || cf.isEmpty()) return false;
+            return cf.equals(vd.label) || cf.equals(vd.cnFrom) || ("maimai " + cf).equals(vd.label);
+        }
         String cf = Model.cnFrom(master.id);
         if (cf != null && !cf.isEmpty()) {
-            return cf.equals(vd.cnFrom);
+            if (cf.equals(vd.cnFrom) || cf.equals(vd.label) || ("maimai " + cf).equals(vd.label)) return true;
         }
         for (String abbr : vd.dxAbbrs) {
             if (abbr.equals(s.version)) return true;

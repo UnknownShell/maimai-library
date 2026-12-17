@@ -135,12 +135,20 @@ public class AboutActivity extends Activity {
         ackCard.addView(ackTitle);
 
         addLinkRow(ackCard, false,
+                "CrazyKidCN/maimaiDX-CN-songs-database",
+                "舞萌 DX 国服歌曲、等级与最新版本数据源",
+                "https://github.com/CrazyKidCN/maimaiDX-CN-songs-database");
+        addLinkRow(ackCard, true,
+                "nearcade（Naptie/nearcade）",
+                "全球音游街机地图、附近机厅定位与机台状态查询",
+                "https://github.com/Naptie/nearcade");
+        addLinkRow(ackCard, true,
                 "MaimaiData",
-                "Rating 查分计算、定数数据与牌子完成进度参考",
+                "Rating 查分计算、定数算法与牌子完成进度参考",
                 "https://github.com/PaperPig/MaimaiData");
         addLinkRow(ackCard, true,
                 "Unionapp（ReiUnion）",
-                "Best 50 云端拼贴模板、在线别名检索与机厅查询接口",
+                "Best 50 云端拼贴模板与在线别名检索接口",
                 "https://union.godserver.cn/");
         addLinkRow(ackCard, true,
                 "水鱼查分器（Diving-Fish）",
@@ -148,7 +156,7 @@ public class AboutActivity extends Activity {
                 "https://www.diving-fish.com/maimaidx/prober/");
         addLinkRow(ackCard, true,
                 "落雪查分器（LXNS）",
-                "个人 API 成绩同步、传分接口及新歌更新日历数据",
+                "个人 API 成绩同步、传分接口、全曲库收藏品图鉴与更新日历",
                 "https://maimai.lxns.net/");
         addLinkRow(ackCard, true,
                 "DXRating（dxdata）",

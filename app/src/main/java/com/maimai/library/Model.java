@@ -62,7 +62,9 @@ public class Model {
     public static final List<TagGroup> TAG_GROUPS = new ArrayList<>();
     public static final List<TagInfo> TAGS = new ArrayList<>();
     public static final Set<Integer> CN_NEW_IDS = new HashSet<>();
+    public static final Set<Integer> CN_KNOWN_IDS = new HashSet<>();
     public static final Map<Integer, String> CN_FROM = new HashMap<>();
+    public static volatile boolean hasCnDb = false;
     public static final Map<Integer, Song> BY_DF_ID = new HashMap<>();
     public static String updatedAt = "";
     public static int sheetCount = 0, aliasCount = 0;
@@ -85,7 +87,9 @@ public class Model {
             TAG_GROUPS.clear();
             TAGS.clear();
             CN_NEW_IDS.clear();
+            CN_KNOWN_IDS.clear();
             CN_FROM.clear();
+            hasCnDb = false;
             BY_DF_ID.clear();
             sheetCount = 0;
             aliasCount = 0;
@@ -405,41 +409,173 @@ public class Model {
         } catch (Exception ignore) {}
     }
 
-    public static boolean isCnNew(int dfId) {
+    public static synchronized boolean hasCnDatabase() {
+        return hasCnDb && !CN_KNOWN_IDS.isEmpty();
+    }
+
+    public static synchronized boolean isChartInCn(int dfId) {
+        if (!hasCnDb || CN_KNOWN_IDS.isEmpty()) return true;
+        return CN_KNOWN_IDS.contains(dfId);
+    }
+
+    public static synchronized boolean isCnNew(int dfId) {
         if (!CN_NEW_IDS.isEmpty()) return CN_NEW_IDS.contains(dfId);
         Song s = BY_DF_ID.get(dfId);
         return s != null && s.isNew;
     }
 
-    public static String cnFrom(int dfId) {
+    public static synchronized String cnFromStrict(int dfId) {
+        return CN_FROM.get(dfId);
+    }
+
+    public static synchronized String cnFrom(int dfId) {
         String f = CN_FROM.get(dfId);
         if (f != null) return f;
         Song s = BY_DF_ID.get(dfId);
         return s != null ? s.version : "";
     }
 
+    private static String normTitleKey(String s) {
+        if (s == null) return "";
+        String lower = s.toLowerCase(Locale.ROOT).trim();
+        StringBuilder sb = new StringBuilder(lower.length());
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            if (Character.isLetterOrDigit(c) || c >= 0x3040) {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    private static boolean hasNonEmptyKeys(JSONObject o, String... keys) {
+        for (String k : keys) {
+            String v = o.optString(k, "").trim();
+            if (!v.isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private static int parseDxYear(String ver) {
+        if (ver == null || !ver.startsWith("舞萌DX")) return -1;
+        String tail = ver.substring("舞萌DX".length()).trim();
+        if (tail.isEmpty()) return 2020;
+        try { return Integer.parseInt(tail); } catch (Exception e) { return -1; }
+    }
+
     public static synchronized void updateCnMetaFromMusicData(JSONArray arr) {
         if (arr == null || arr.length() == 0) return;
+        JSONObject probe = arr.optJSONObject(0);
+        if (probe != null && probe.has("basic_info")) {
+            Set<Integer> newIds = new HashSet<>();
+            Map<Integer, String> fromMap = new HashMap<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                int id = -1;
+                try { id = Integer.parseInt(o.optString("id")); } catch (Exception ignore) {}
+                if (id <= 0) continue;
+                JSONObject bi = o.optJSONObject("basic_info");
+                if (bi != null) {
+                    if (bi.optBoolean("is_new", false)) newIds.add(id);
+                    String fr = bi.optString("from", "");
+                    if (!fr.isEmpty()) fromMap.put(id, fr);
+                }
+            }
+            if (!newIds.isEmpty()) {
+                CN_NEW_IDS.clear();
+                CN_NEW_IDS.addAll(newIds);
+            }
+            if (!fromMap.isEmpty()) {
+                CN_FROM.putAll(fromMap);
+            }
+            return;
+        }
+
+        // CrazyKidCN/maimaiDX-CN-songs-database maidata.json format
+        Map<String, List<Song>> exactMap = new HashMap<>();
+        Map<String, List<Song>> normMap = new HashMap<>();
+        for (Song s : SONGS) {
+            if (s.title == null) continue;
+            List<Song> el = exactMap.get(s.title);
+            if (el == null) { el = new ArrayList<>(); exactMap.put(s.title, el); }
+            el.add(s);
+
+            String nk = normTitleKey(s.title);
+            if (!nk.isEmpty()) {
+                List<Song> nl = normMap.get(nk);
+                if (nl == null) { nl = new ArrayList<>(); normMap.put(nk, nl); }
+                nl.add(s);
+            }
+        }
+
+        String latestCnVer = "";
+        int maxYear = -1;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String ver = o.optString("version", "").trim();
+            int y = parseDxYear(ver);
+            if (y > maxYear) {
+                maxYear = y;
+                latestCnVer = ver;
+            }
+        }
+
+        Set<Integer> knownIds = new HashSet<>();
         Set<Integer> newIds = new HashSet<>();
         Map<Integer, String> fromMap = new HashMap<>();
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
-            int id = -1;
-            try { id = Integer.parseInt(o.optString("id")); } catch (Exception ignore) {}
-            if (id <= 0) continue;
-            JSONObject bi = o.optJSONObject("basic_info");
-            if (bi != null) {
-                if (bi.optBoolean("is_new", false)) newIds.add(id);
-                String fr = bi.optString("from", "");
-                if (!fr.isEmpty()) fromMap.put(id, fr);
+            String title = o.optString("title", "");
+            if (title.isEmpty()) continue;
+            String artist = o.optString("artist", "");
+            String ver = o.optString("version", "").trim();
+            boolean hasDx = hasNonEmptyKeys(o, "dx_lev_bas", "dx_lev_adv", "dx_lev_exp", "dx_lev_mas", "dx_lev_remas");
+            boolean hasStd = hasNonEmptyKeys(o, "lev_bas", "lev_adv", "lev_exp", "lev_mas", "lev_remas");
+
+            List<Song> candidates = exactMap.get(title);
+            if (candidates == null || candidates.isEmpty()) {
+                candidates = normMap.get(normTitleKey(title));
             }
+            if (candidates == null || candidates.isEmpty()) continue;
+
+            List<Song> picked = candidates;
+            if (candidates.size() > 1 && !artist.isEmpty()) {
+                String normArt = normTitleKey(artist);
+                List<Song> artMatch = new ArrayList<>();
+                for (Song c : candidates) {
+                    if (normTitleKey(c.artist).equals(normArt)) artMatch.add(c);
+                }
+                if (!artMatch.isEmpty()) picked = artMatch;
+            }
+
+            boolean isNewVer = !latestCnVer.isEmpty() && latestCnVer.equals(ver);
+            for (Song s : picked) {
+                for (Sheet sh : s.sheets) {
+                    if (sh.id <= 0) continue;
+                    boolean isDxSh = "DX".equalsIgnoreCase(sh.type);
+                    boolean isStdSh = "STD".equalsIgnoreCase(sh.type) || "SD".equalsIgnoreCase(sh.type);
+                    if ((isDxSh && hasDx) || (isStdSh && hasStd)) {
+                        knownIds.add(sh.id);
+                        if (!ver.isEmpty()) fromMap.put(sh.id, ver);
+                        if (isNewVer) newIds.add(sh.id);
+                    }
+                }
+            }
+        }
+        if (!knownIds.isEmpty()) {
+            CN_KNOWN_IDS.clear();
+            CN_KNOWN_IDS.addAll(knownIds);
+            hasCnDb = true;
         }
         if (!newIds.isEmpty()) {
             CN_NEW_IDS.clear();
             CN_NEW_IDS.addAll(newIds);
         }
         if (!fromMap.isEmpty()) {
+            CN_FROM.clear();
             CN_FROM.putAll(fromMap);
         }
     }

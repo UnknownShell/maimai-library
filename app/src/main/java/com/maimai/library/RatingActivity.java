@@ -298,7 +298,7 @@ public class RatingActivity extends Activity implements
         LinearLayout r2b = new LinearLayout(this);
         r2b.setOrientation(LinearLayout.HORIZONTAL);
         TextView updateBtn = UiTheme.makeBtn(this, "更新日历 (LXNS)", false);
-        TextView arcadeBtn = UiTheme.makeBtn(this, "机厅查询 / 收藏", false);
+        TextView arcadeBtn = UiTheme.makeBtn(this, "附近机厅 / 机台", false);
         LinearLayout.LayoutParams u1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         LinearLayout.LayoutParams u2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         u2.leftMargin = dp(8);
@@ -312,9 +312,20 @@ public class RatingActivity extends Activity implements
             public void onClick(View v) { startActivity(new Intent(RatingActivity.this, ArcadeActivity.class)); }
         });
 
-        // Row 3: DX分数转换 (MD3 OutlinedButton)
-        TextView f2dBtn = UiTheme.makeOutlinedBtn(this, "DX 分数转换（FiNALE → DX）");
-        card.addView(f2dBtn, topMarginLp(8));
+        // Row 3: 段位查询 (LXNS) | DX分数转换
+        LinearLayout r3 = new LinearLayout(this);
+        r3.setOrientation(LinearLayout.HORIZONTAL);
+        TextView courseBtn = UiTheme.makeBtn(this, "段位查询 (LXNS)", false);
+        TextView f2dBtn = UiTheme.makeOutlinedBtn(this, "FiNALE → DX");
+        LinearLayout.LayoutParams d1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams d2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        d2.leftMargin = dp(8);
+        r3.addView(courseBtn, d1);
+        r3.addView(f2dBtn, d2);
+        card.addView(r3, topMarginLp(8));
+        courseBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { startActivity(new Intent(RatingActivity.this, CourseActivity.class)); }
+        });
         f2dBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { startActivity(new Intent(RatingActivity.this, FinaleToDxActivity.class)); }
         });

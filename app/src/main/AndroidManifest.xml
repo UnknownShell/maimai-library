@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.maimai.library"
-    android:versionCode="35"
-    android:versionName="1.1.0">
+    android:versionCode="36"
+    android:versionName="1.2.0">
 
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission
@@ -43,6 +45,8 @@
         <activity android:name=".LevelCheckActivity" android:exported="false" />
         <activity android:name=".UpdateContentActivity" android:exported="false" />
         <activity android:name=".ArcadeActivity" android:exported="false" />
+        <activity android:name=".CourseActivity" android:exported="false" />
+        <activity android:name=".CollectiblesActivity" android:exported="false" />
         <activity android:name=".AboutActivity" android:exported="false" />
 
         <service

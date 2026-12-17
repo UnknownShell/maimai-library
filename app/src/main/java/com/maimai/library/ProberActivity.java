@@ -278,6 +278,7 @@ public class ProberActivity extends Activity {
         for (ProberRecord r : allRecords) {
             if (r.title != null && r.title.trim().startsWith("[")) continue;
             Model.Song s = Model.byDfId(r.songId);
+            if (s == null) s = Model.findByUnionSong(r.songId, r.title);
             if (s == null) {
                 unmatched = true;
                 continue;

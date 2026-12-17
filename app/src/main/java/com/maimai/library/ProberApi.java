@@ -162,23 +162,8 @@ public class ProberApi {
     }
 
     private static void tryRefreshMusicData(Context ctx) {
-        HttpURLConnection conn = null;
         try {
-            URL u = new URL(BASE + "/api/maimaidxprober/music_data");
-            conn = (HttpURLConnection) u.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(15000);
-            conn.setRequestProperty("Accept-Encoding", "gzip");
-            if (conn.getResponseCode() == 200) {
-                String raw = readStream(conn.getInputStream(), conn.getContentEncoding());
-                JSONArray arr = new JSONArray(raw);
-                Model.updateCnMetaFromMusicData(arr);
-                ProberPrefs.saveCachedMusicData(ctx, raw);
-            }
-        } catch (Exception ignore) {
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
+            DataSourceManager.updateB50SourceSync(ctx);
+        } catch (Exception ignore) {}
     }
 }

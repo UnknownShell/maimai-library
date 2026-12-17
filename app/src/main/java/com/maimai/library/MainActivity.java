@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
 
     static final int BG = 0xFF0E1119, CARD = 0xFF1A2138, LINE = 0xFF2B3554,
             TEXT = 0xFFE8ECF7, MUTED = 0xFF93A0C0, ACCENT = 0xFFFF5FA2, DIM = 0xFF68738F;
-    static final String VERSION_NAME = "1.1.0";
+    static final String VERSION_NAME = "1.2.0";
     private static final int REQ_BACKUP_EXPORT = 4301;
     private static final int REQ_BACKUP_IMPORT = 4302;
 
@@ -228,7 +228,9 @@ public class MainActivity extends Activity {
         title.setText("maimai library");
         title.setTextColor(UiTheme.ON_SURFACE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextSize(19.5f);
+        title.setTextSize(18.5f);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titleCol.addView(title);
 
         statsView = new TextView(this);
@@ -252,21 +254,38 @@ public class MainActivity extends Activity {
         });
         titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        TextView colBtn = new TextView(this);
+        colBtn.setText("收藏品");
+        colBtn.setTextColor(UiTheme.ON_PRIMARY_CONTAINER);
+        colBtn.setTextSize(12f);
+        colBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        colBtn.setBackground(UiTheme.round(this, UiTheme.PRIMARY_CONTAINER, 19, UiTheme.OUTLINE_VARIANT));
+        colBtn.setElevation(dp(2));
+        colBtn.setPadding(dp(11), dp(7.5f), dp(11), dp(7.5f));
+        colBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, CollectiblesActivity.class));
+            }
+        });
+        LinearLayout.LayoutParams cbp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbp.rightMargin = dp(6);
+        titleRow.addView(colBtn, cbp);
+
         TextView ratingBtn = new TextView(this);
         ratingBtn.setText("★ Rating");
         ratingBtn.setTextColor(UiTheme.ON_PRIMARY_CONTAINER);
-        ratingBtn.setTextSize(12.5f);
+        ratingBtn.setTextSize(12f);
         ratingBtn.setTypeface(Typeface.DEFAULT_BOLD);
         ratingBtn.setBackground(UiTheme.round(this, UiTheme.PRIMARY_CONTAINER, 19, UiTheme.OUTLINE_VARIANT));
         ratingBtn.setElevation(dp(2));
-        ratingBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
+        ratingBtn.setPadding(dp(11), dp(7.5f), dp(11), dp(7.5f));
         ratingBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, RatingActivity.class));
             }
         });
         LinearLayout.LayoutParams rbp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rbp.rightMargin = dp(8);
+        rbp.rightMargin = dp(6);
         titleRow.addView(ratingBtn, rbp);
 
         // 右上角 Material Design 3 实心圆角齿轮图标
@@ -672,7 +691,7 @@ public class MainActivity extends Activity {
         });
         box.addView(libCard);
 
-        // --- Card 2: Rating / B50 数据源 (与 MaimaiData 同源) ---
+        // --- Card 2: Rating / 查分数据源 (CrazyKidCN 国服数据库) ---
         LinearLayout b50Card = new LinearLayout(this);
         b50Card.setOrientation(LinearLayout.VERTICAL);
         b50Card.setBackground(UiTheme.glass(this, 16));
@@ -682,14 +701,14 @@ public class MainActivity extends Activity {
         b50Lp.topMargin = dp(10);
 
         TextView b50Title = new TextView(this);
-        b50Title.setText("Rating / B50 数据源（与 MaimaiData 同源）");
+        b50Title.setText("Rating / 查分数据源（CrazyKidCN）");
         b50Title.setTextColor(UiTheme.ON_SURFACE);
         b50Title.setTextSize(14f);
         b50Title.setTypeface(Typeface.DEFAULT_BOLD);
         b50Card.addView(b50Title);
 
         final TextView b50Info = new TextView(this);
-        b50Info.setText("源: MaimaiData COS update.json + 水鱼定数\n版本: "
+        b50Info.setText("源: CrazyKidCN/maimaiDX-CN-songs-database\n版本: "
                 + DataSourceManager.getB50DataVersion(this) + " · 上次检查: " + DataSourceManager.getB50LastTime(this));
         b50Info.setTextColor(UiTheme.ON_SURFACE_VARIANT);
         b50Info.setTextSize(11.5f);
@@ -740,12 +759,12 @@ public class MainActivity extends Activity {
                         b50UpdateBtn.setEnabled(true);
                         b50UpdateBtn.setText("立即检查");
                         if (ok) {
-                            b50Info.setText("源: MaimaiData COS update.json + 水鱼定数\n版本: "
+                            b50Info.setText("源: CrazyKidCN/maimaiDX-CN-songs-database\n版本: "
                                     + DataSourceManager.getB50DataVersion(MainActivity.this)
                                     + " · 上次检查: " + DataSourceManager.getB50LastTime(MainActivity.this));
                             Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show();
                         } else {
-                            Toast.makeText(MainActivity.this, "B50 数据源更新失败: " + msg, Toast.LENGTH_LONG).show();
+                            Toast.makeText(MainActivity.this, "Rating 数据源更新失败: " + msg, Toast.LENGTH_LONG).show();
                         }
                     }
                 });
@@ -788,13 +807,14 @@ public class MainActivity extends Activity {
             }
         });
 
-        TextView clearCovBtn = UiTheme.makeOutlinedBtn(this, "清理封面缓存");
-        clearCovBtn.setTextSize(11.5f);
-        clearCovBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+        TextView clearCovBtn = UiTheme.makeOutlinedBtn(this, "清理封面/收藏品缓存");
+        clearCovBtn.setTextSize(11f);
+        clearCovBtn.setPadding(dp(8), dp(7), dp(8), dp(7));
         clearCovBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 DataSourceManager.clearCoverCache(MainActivity.this);
-                Toast.makeText(MainActivity.this, "在线封面缓存已清理", Toast.LENGTH_SHORT).show();
+                DetailTools.clearCollectiblesCache(MainActivity.this);
+                Toast.makeText(MainActivity.this, "在线封面与收藏品缓存已清理", Toast.LENGTH_SHORT).show();
             }
         });
 

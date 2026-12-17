@@ -26,6 +26,8 @@ powershell -ExecutionPolicy Bypass -File build_apk.ps1
 
 ## 致谢
 
+- [CrazyKidCN/maimaiDX-CN-songs-database](https://github.com/CrazyKidCN/maimaiDX-CN-songs-database)
+- [nearcade（Naptie/nearcade）](https://github.com/Naptie/nearcade)
 - [MaimaiData](https://github.com/PaperPig/MaimaiData)
 - [Unionapp（ReiUnion）](https://union.godserver.cn/)
 - [水鱼查分器（Diving-Fish）](https://www.diving-fish.com/maimaidx/prober/)

@@ -58,7 +58,7 @@ public class DetailTools {
 
     private static final String URL_CHART_STATS = "https://www.diving-fish.com/api/maimaidxprober/chart_stats";
     private static final String URL_LXNS_COLLECTIONS = "https://maimai.lxns.net/api/v0/maimai/song-collections/";
-    private static final String URL_LXNS_ASSET = "https://assets2.lxns.net/maimai/";
+    public static final String URL_LXNS_ASSET = "https://assets2.lxns.net/maimai/";
     private static final long STATS_TTL_MS = 6L * 3600L * 1000L;
 
     private static final ExecutorService EXEC = Executors.newCachedThreadPool();
@@ -68,7 +68,21 @@ public class DetailTools {
     private static volatile long statsLoadedAt = 0L;
     private static final Map<Integer, JSONArray> COLLECTION_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, JSONObject> COLLECTION_DETAIL_CACHE = new ConcurrentHashMap<>();
-    private static final Map<String, Bitmap> ASSET_IMG_CACHE = new ConcurrentHashMap<>();
+    private static final android.util.LruCache<String, Bitmap> ASSET_IMG_CACHE;
+    static {
+        int maxKb = (int) (Runtime.getRuntime().maxMemory() / 1024L);
+        ASSET_IMG_CACHE = new android.util.LruCache<String, Bitmap>(Math.max(4096, maxKb / 10)) {
+            @Override protected int sizeOf(String key, Bitmap b) {
+                return Math.max(1, b.getByteCount() / 1024);
+            }
+        };
+    }
+
+    public static void cacheCollectionDetail(String type, int id, JSONObject obj) {
+        if (type != null && id > 0 && obj != null) {
+            COLLECTION_DETAIL_CACHE.put(type + ":" + id, obj);
+        }
+    }
 
     public static class ChartStat {
         public double cnt;
@@ -875,8 +889,8 @@ public class DetailTools {
     }
 
     /** Shows detailed unlock requirements for a single collection item via LXNS /api/v0/maimai/{type}/{id}. */
-    private static void showCollectionDetailDialog(final Activity act, final String type, final int id,
-                                                   final String name, final String fallbackDesc, final String color) {
+    public static void showCollectionDetailDialog(final Activity act, final String type, final int id,
+                                                  final String name, final String fallbackDesc, final String color) {
         if (act == null || id <= 0 || type == null || type.isEmpty()) return;
 
         final LinearLayout root = new LinearLayout(act);
@@ -909,13 +923,22 @@ public class DetailTools {
             blp.topMargin = UiTheme.dp(act, 8);
             headCard.addView(badge, blp);
         } else {
-            ImageView preview = new ImageView(act);
+            final ImageView preview = new ImageView(act);
             preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
             int ph = "frame".equals(type) ? UiTheme.dp(act, 96) : UiTheme.dp(act, 64);
             LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ph);
             plp.topMargin = UiTheme.dp(act, 8);
             headCard.addView(preview, plp);
-            loadRemoteAssetInto(act, URL_LXNS_ASSET + type + "/" + id + ".png", preview);
+            final String imgUrl = URL_LXNS_ASSET + type + "/" + id + ".png";
+            loadRemoteAssetInto(act, imgUrl, preview);
+            preview.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    Bitmap b = ASSET_IMG_CACHE.get(imgUrl);
+                    if (b != null && !b.isRecycled()) {
+                        ZoomImageViewer.show(act, b, name, "collection_" + type + "_" + id);
+                    }
+                }
+            });
         }
         root.addView(headCard);
 
@@ -1122,6 +1145,7 @@ public class DetailTools {
             int dfLookup = ("dx".equalsIgnoreCase(type) && rawId > 0 && rawId < 10000) ? (10000 + rawId) : rawId;
             Model.Song matched = dfLookup > 0 ? Model.byDfId(dfLookup) : null;
             if (matched == null && rawId > 0) matched = Model.byDfId(rawId);
+            if (matched == null && !title.isEmpty()) matched = Model.findByUnionSong(rawId, title);
             final Model.Song finalSong = matched;
 
             String prefix = "dx".equalsIgnoreCase(type) ? "[DX] " : ("standard".equalsIgnoreCase(type) ? "[STD] " : "");
@@ -1198,7 +1222,7 @@ public class DetailTools {
         return up.endsWith("P") ? up.substring(0, up.length() - 1) + "+" : up;
     }
 
-    private static int trophyColor(String c) {
+    public static int trophyColor(String c) {
         if (c == null) return 0xFFE5E0F7;
         String lc = c.toLowerCase(Locale.ROOT);
         if (lc.contains("rainbow")) return 0xFFFCE4EC;
@@ -1208,14 +1232,110 @@ public class DetailTools {
         return 0xFFE5E0F7;
     }
 
-    private static void loadRemoteAssetInto(final Activity act, final String urlStr, final ImageView iv) {
+    private static File assetDiskFile(Context ctx, String urlStr) {
+        File dir = new File(ctx.getApplicationContext().getFilesDir(), "lxns_assets");
+        String safeName = Integer.toHexString(urlStr.hashCode()) + "_" + Math.abs(urlStr.length()) + ".png";
+        return new File(dir, safeName);
+    }
+
+    public static boolean isRemoteAssetCached(Context ctx, String urlStr) {
+        if (ctx == null || urlStr == null) return false;
+        if (ASSET_IMG_CACHE.get(urlStr) != null) return true;
+        File f = assetDiskFile(ctx, urlStr);
+        return f.exists() && f.length() > 64;
+    }
+
+    public static boolean cacheRemoteAssetSync(Context ctx, String urlStr) {
+        if (ctx == null || urlStr == null) return false;
+        File diskFile = assetDiskFile(ctx, urlStr);
+        if (diskFile.exists() && diskFile.length() > 64) return true;
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setRequestProperty("User-Agent", "maimai-library/" + MainActivity.VERSION_NAME);
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(12000);
+            if (conn.getResponseCode() != 200) return false;
+            try (InputStream is = conn.getInputStream();
+                 ByteArrayOutputStream bo = new ByteArrayOutputStream(16384)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+                byte[] raw = bo.toByteArray();
+                if (raw.length <= 64) return false;
+                File dir = diskFile.getParentFile();
+                if (dir != null && !dir.exists()) dir.mkdirs();
+                try (FileOutputStream fos = new FileOutputStream(diskFile)) {
+                    fos.write(raw);
+                }
+                return true;
+            }
+        } catch (Exception ignore) {
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    public static void clearCollectiblesCache(Context ctx) {
+        if (ctx == null) return;
+        ASSET_IMG_CACHE.evictAll();
+        CollectiblesActivity.clearMemoryCache();
+        Context app = ctx.getApplicationContext();
+        deleteDirRecursive(new File(app.getFilesDir(), "lxns_assets"));
+        deleteDirRecursive(new File(app.getFilesDir(), "lxns_collections"));
+        deleteDirRecursive(new File(app.getCacheDir(), "lxns_assets"));
+        File[] cacheFiles = app.getCacheDir().listFiles();
+        if (cacheFiles != null) {
+            for (File f : cacheFiles) {
+                if (f.getName().startsWith("lxns_col_")) f.delete();
+            }
+        }
+    }
+
+    private static void deleteDirRecursive(File dir) {
+        if (dir == null || !dir.exists()) return;
+        File[] children = dir.listFiles();
+        if (children != null) {
+            for (File c : children) deleteDirRecursive(c);
+        }
+        dir.delete();
+    }
+
+    public static void loadRemoteAssetInto(final Activity act, final String urlStr, final ImageView iv) {
+        if (iv == null || urlStr == null) return;
+        iv.setTag(urlStr);
         Bitmap cached = ASSET_IMG_CACHE.get(urlStr);
-        if (cached != null) {
+        if (cached != null && !cached.isRecycled()) {
             iv.setImageBitmap(cached);
             return;
         }
+        iv.setImageDrawable(null);
         EXEC.execute(new Runnable() {
             public void run() {
+                if (!urlStr.equals(iv.getTag())) return;
+                File diskFile = assetDiskFile(act, urlStr);
+                if (!diskFile.exists()) {
+                    File legacyDir = new File(act.getApplicationContext().getCacheDir(), "lxns_assets");
+                    File legacy = new File(legacyDir, diskFile.getName());
+                    if (legacy.exists() && legacy.length() > 64) {
+                        diskFile = legacy;
+                    }
+                }
+                if (diskFile.exists() && diskFile.length() > 64) {
+                    final Bitmap diskBmp = BitmapFactory.decodeFile(diskFile.getAbsolutePath());
+                    if (diskBmp != null) {
+                        ASSET_IMG_CACHE.put(urlStr, diskBmp);
+                        MAIN.post(new Runnable() {
+                            public void run() {
+                                if (!act.isFinishing() && !act.isDestroyed() && urlStr.equals(iv.getTag())) {
+                                    iv.setImageBitmap(diskBmp);
+                                }
+                            }
+                        });
+                        return;
+                    }
+                }
                 HttpURLConnection conn = null;
                 try {
                     conn = (HttpURLConnection) new URL(urlStr).openConnection();
@@ -1223,13 +1343,24 @@ public class DetailTools {
                     conn.setConnectTimeout(8000);
                     conn.setReadTimeout(10000);
                     if (conn.getResponseCode() != 200) return;
-                    try (InputStream is = conn.getInputStream()) {
-                        final Bitmap bmp = BitmapFactory.decodeStream(is);
+                    try (InputStream is = conn.getInputStream();
+                         ByteArrayOutputStream bo = new ByteArrayOutputStream(16384)) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+                        byte[] raw = bo.toByteArray();
+                        final Bitmap bmp = BitmapFactory.decodeByteArray(raw, 0, raw.length);
                         if (bmp != null) {
+                            File target = assetDiskFile(act, urlStr);
+                            File dir = target.getParentFile();
+                            if (dir != null && !dir.exists()) dir.mkdirs();
+                            try (FileOutputStream fos = new FileOutputStream(target)) {
+                                fos.write(raw);
+                            } catch (Exception ignore) {}
                             ASSET_IMG_CACHE.put(urlStr, bmp);
                             MAIN.post(new Runnable() {
                                 public void run() {
-                                    if (!act.isFinishing() && !act.isDestroyed()) {
+                                    if (!act.isFinishing() && !act.isDestroyed() && urlStr.equals(iv.getTag())) {
                                         iv.setImageBitmap(bmp);
                                     }
                                 }

@@ -319,6 +319,7 @@ public class LevelCheckActivity extends Activity {
             if ("宴会場".equals(s.category)) continue;
             for (Model.Sheet sh : s.sheets) {
                 if (sh.id <= 0) continue;
+                if (Model.hasCnDatabase() && !Model.isChartInCn(sh.id)) continue;
                 int dIdx = diffIndexOf(sh.diff);
                 if (dIdx < 0) continue;
                 if (targetLv.equals(sh.level)) {

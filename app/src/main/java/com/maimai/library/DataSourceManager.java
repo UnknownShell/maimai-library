@@ -38,14 +38,16 @@ import java.util.concurrent.Executors;
 /**
  * Manages online updates and monthly check schedules for:
  *  1) Chart/song library data from https://miruku.dxrating.net/api/v1/dxdata
- *  2) Rating/B50 song & constant data from MaimaiData update source
- *     (bucket-1256206908 COS update.json -> latest data_url*, fallback Diving-Fish music_data).
+ *  2) Rating / B50 / Version & Level Progress CN song metadata from
+ *     https://github.com/CrazyKidCN/maimaiDX-CN-songs-database (maidata.json)
  */
 public class DataSourceManager {
 
     public static final String URL_DXDATA = "https://miruku.dxrating.net/api/v1/dxdata";
-    public static final String URL_BASE_UPDATE = "https://bucket-1256206908.cos.ap-shanghai.myqcloud.com/update.json";
-    public static final String URL_DF_MUSIC_DATA = "https://www.diving-fish.com/api/maimaidxprober/music_data";
+    public static final String URL_CRAZYKID_MAIDATA_CDN = "https://cdn.jsdelivr.net/gh/CrazyKidCN/maimaiDX-CN-songs-database@main/maidata.json";
+    public static final String URL_CRAZYKID_MAIDATA_RAW = "https://raw.githubusercontent.com/CrazyKidCN/maimaiDX-CN-songs-database/main/maidata.json";
+    public static final String URL_CRAZYKID_README_CDN = "https://cdn.jsdelivr.net/gh/CrazyKidCN/maimaiDX-CN-songs-database@main/README.md";
+    public static final String URL_CRAZYKID_README_RAW = "https://raw.githubusercontent.com/CrazyKidCN/maimaiDX-CN-songs-database/main/README.md";
     public static final String URL_GITHUB_REPO = "https://github.com/UnknownShell/maimai-library";
     public static final String URL_GITHUB_RELEASES_API = "https://api.github.com/repos/UnknownShell/maimai-library/releases/latest";
 
@@ -105,7 +107,9 @@ public class DataSourceManager {
         final boolean needLib = libDay > 0 && dom >= libDay && !ym.equals(prefs(ctx).getString("lib_last_month", ""));
 
         int b50Day = getB50CheckDay(ctx);
-        final boolean needB50 = b50Day > 0 && dom >= b50Day && !ym.equals(prefs(ctx).getString("b50_last_month", ""));
+        String cachedMusic = ProberPrefs.getCachedMusicData(ctx);
+        boolean emptyCnCache = cachedMusic == null || cachedMusic.isEmpty();
+        final boolean needB50 = b50Day > 0 && (emptyCnCache || (dom >= b50Day && !ym.equals(prefs(ctx).getString("b50_last_month", ""))));
 
         if (!needLib && !needB50) return;
 
@@ -176,7 +180,7 @@ public class DataSourceManager {
     }
 
     private static String updateLibrarySync(Context ctx) throws Exception {
-        String raw = httpGet(URL_DXDATA, "MaimaiLibrary/1.1.0");
+        String raw = httpGet(URL_DXDATA, "MaimaiLibrary/1.2.0");
         JSONObject dx = new JSONObject(raw);
         JSONArray srcSongs = dx.optJSONArray("songs");
         if (srcSongs == null || srcSongs.length() < 100) {
@@ -462,59 +466,46 @@ public class DataSourceManager {
         return "曲库已更新：" + outSongs.length() + " 首 / " + totalSheets + " 谱面";
     }
 
-    private static String updateB50SourceSync(Context ctx) throws Exception {
-        String bestVer = "";
-        String bestUrl = "";
-        try {
-            String updRaw = httpGet(URL_BASE_UPDATE, "okhttp/4.12");
-            JSONObject upd = new JSONObject(updRaw);
-            Iterator<String> keys = upd.keys();
-            while (keys.hasNext()) {
-                String k = keys.next();
-                if (k.startsWith("data_version")) {
-                    String suffix = k.substring("data_version".length());
-                    String uk = "data_url" + suffix;
-                    String v = upd.optString(k, "");
-                    String u = upd.optString(uk, "");
-                    if (!u.isEmpty() && v.compareTo(bestVer) > 0) {
-                        bestVer = v;
-                        bestUrl = u;
-                    }
-                }
-            }
-        } catch (Exception ignore) {}
-
+    public static String updateB50SourceSync(Context ctx) throws Exception {
         String musicJson = null;
-        String usedSource = bestVer.isEmpty() ? "diving-fish" : ("v" + bestVer);
-        if (!bestUrl.isEmpty()) {
+        String[] urls = {URL_CRAZYKID_MAIDATA_CDN, URL_CRAZYKID_MAIDATA_RAW};
+        for (String u : urls) {
             try {
-                String candidate = httpGet(bestUrl, "okhttp/4.12");
+                String candidate = httpGet(u, "MaimaiLibrary/1.2.0");
                 JSONArray check = new JSONArray(candidate);
-                if (check.length() > 100) musicJson = candidate;
+                if (check.length() > 100) {
+                    musicJson = candidate;
+                    break;
+                }
             } catch (Exception ignore) {}
         }
         if (musicJson == null) {
-            String fallback = httpGet(URL_DF_MUSIC_DATA, "MaimaiLibrary/1.1.0");
-            JSONArray check = new JSONArray(fallback);
-            if (check.length() > 100) {
-                musicJson = fallback;
-                usedSource = bestVer.isEmpty() ? "diving-fish" : ("diving-fish (镜像不可达)");
-            }
+            throw new Exception("无法下载 CrazyKidCN 歌曲数据库");
         }
-        if (musicJson == null) {
-            throw new Exception("无法下载 B50 曲库定数数据");
+
+        String verTag = "";
+        for (String ru : new String[]{URL_CRAZYKID_README_CDN, URL_CRAZYKID_README_RAW}) {
+            try {
+                String md = httpGet(ru, "MaimaiLibrary/1.2.0");
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("Ver\\.[A-Za-z0-9._-]+").matcher(md);
+                if (m.find()) {
+                    verTag = m.group(0);
+                    break;
+                }
+            } catch (Exception ignore) {}
         }
 
         ProberPrefs.saveCachedMusicData(ctx, musicJson);
         JSONArray arr = new JSONArray(musicJson);
         Model.updateCnMetaFromMusicData(arr);
 
+        String usedSource = verTag.isEmpty() ? ("CrazyKidCN · " + arr.length() + " 首") : (verTag + " · " + arr.length() + " 首");
         String now = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(new Date());
         prefs(ctx).edit()
                 .putString("b50_data_version", usedSource)
                 .putString("b50_last_time", now)
                 .apply();
-        return "B50 数据源已更新 (" + usedSource + " · " + arr.length() + " 条)";
+        return "Rating 歌曲数据源已更新 (" + usedSource + ")";
     }
 
     private static String locName(JSONObject loc, String prefLang) {
