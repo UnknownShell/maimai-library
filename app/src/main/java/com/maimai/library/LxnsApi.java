@@ -15,8 +15,13 @@ import java.net.URL;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
 
 /**
  * LXNS (落雪咖啡屋) Maimai DX Personal API client
@@ -32,7 +37,7 @@ import java.util.regex.Pattern;
 public class LxnsApi {
 
     public static final String BASE = "https://maimai.lxns.net";
-    private static final String UA = "maimai-library/1.2.0 (LXNS-Personal-Client)";
+    private static final String UA = "maimai-library/1.2.1 (LXNS-Personal-Client)";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static class HttpResult {
@@ -45,6 +50,8 @@ public class LxnsApi {
      * Fetches player info + all scores using LXNS Personal API (X-User-Token)
      * and persists them in ProberPrefs' unified records cache.
      */
+    private static final ExecutorService NET_POOL = Executors.newFixedThreadPool(4);
+
     public static void syncPersonalScoresAsync(final Context ctx, final String token,
                                                final DataSourceManager.UpdateCallback cb) {
         final String cleanToken = token == null ? "" : token.trim();
@@ -54,26 +61,37 @@ public class LxnsApi {
             });
             return;
         }
-        new Thread(new Runnable() {
+        NET_POOL.execute(new Runnable() {
             public void run() {
                 try {
                     Model.ensureLoaded(ctx);
 
-                    // 1) GET /api/v0/user/maimai/player
+                    // Fetch player profile and scores concurrently (gzip enabled)
+                    Future<HttpResult> playerFuture = NET_POOL.submit(new Callable<HttpResult>() {
+                        public HttpResult call() throws Exception {
+                            return httpRequest(BASE + "/api/v0/user/maimai/player", "GET", cleanToken, null, null);
+                        }
+                    });
+                    Future<HttpResult> scoresFuture = NET_POOL.submit(new Callable<HttpResult>() {
+                        public HttpResult call() throws Exception {
+                            return httpRequest(BASE + "/api/v0/user/maimai/player/scores", "GET", cleanToken, null, null);
+                        }
+                    });
+
                     String nickname = "";
                     int lxRating = 0;
-                    HttpResult playerRes = httpRequest(BASE + "/api/v0/user/maimai/player", "GET", cleanToken, null, null);
-                    JSONObject playerJson = parseEnvelope(playerRes, false);
-                    if (playerJson != null) {
-                        JSONObject pData = playerJson.optJSONObject("data");
-                        if (pData != null) {
-                            nickname = optStr(pData, "name");
-                            lxRating = pData.optInt("rating", 0);
+                    try {
+                        JSONObject playerJson = parseEnvelope(playerFuture.get(), false);
+                        if (playerJson != null) {
+                            JSONObject pData = playerJson.optJSONObject("data");
+                            if (pData != null) {
+                                nickname = optStr(pData, "name");
+                                lxRating = pData.optInt("rating", 0);
+                            }
                         }
-                    }
+                    } catch (Exception ignore) {}
 
-                    // 2) GET /api/v0/user/maimai/player/scores
-                    HttpResult scoresRes = httpRequest(BASE + "/api/v0/user/maimai/player/scores", "GET", cleanToken, null, null);
+                    HttpResult scoresRes = scoresFuture.get();
                     JSONObject scoresJson = parseEnvelope(scoresRes, true);
                     JSONArray arr = scoresJson.optJSONArray("data");
                     if (arr == null || arr.length() == 0) {
@@ -110,7 +128,7 @@ public class LxnsApi {
                     });
                 }
             }
-        }).start();
+        });
     }
 
     /**
@@ -201,6 +219,36 @@ public class LxnsApi {
      * Converts one LXNS Score JSON object into Diving-Fish compatible record JSON
      * used across ProberActivity, VersionCheckActivity, LevelCheckActivity & DetailActivity.
      */
+    /**
+     * Fetches public LXNS song/list?notes=false to keep B15 song scope (and fallback ds constants)
+     * aligned with LXNS regardless of whether the user logs in with Diving-Fish or LXNS.
+     */
+    public static boolean refreshB15ScopeSync(Context ctx, boolean force) {
+        if (ctx == null) return false;
+        java.io.File out = new java.io.File(ctx.getApplicationContext().getFilesDir(), "lxns_song_scope.json");
+        long ttlMs = 12L * 3600L * 1000L;
+        if (!force && out.exists() && out.length() > 100
+                && (System.currentTimeMillis() - out.lastModified() < ttlMs)) {
+            if (Model.LXNS_B15_IDS.isEmpty()) Model.loadLxnsScopeCache(ctx);
+            return true;
+        }
+        try {
+            HttpResult res = httpRequest(BASE + "/api/v0/maimai/song/list?notes=false", "GET", "", null, null);
+            if (res.code >= 200 && res.code < 300 && res.body != null && res.body.length() > 1000) {
+                JSONObject root = new JSONObject(res.body);
+                if (root.has("songs") && root.has("versions")) {
+                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                        fos.write(res.body.getBytes("UTF-8"));
+                    }
+                    Model.ensureLoaded(ctx);
+                    Model.updateB15ScopeFromLxns(root);
+                    return true;
+                }
+            }
+        } catch (Exception ignore) {}
+        return false;
+    }
+
     private static JSONObject convertLxnsScoreToProber(JSONObject o) {
         if (o == null) return null;
         try {
@@ -234,6 +282,9 @@ public class LxnsApi {
                 }
             }
 
+            if (ds <= 0) {
+                ds = Model.getLxnsChartDs(dfId, lvIdx);
+            }
             JSONObject out = new JSONObject();
             out.put("song_id", dfId);
             out.put("title", title);
@@ -381,10 +432,11 @@ public class LxnsApi {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setRequestMethod(method);
         conn.setRequestProperty("User-Agent", UA);
+        conn.setRequestProperty("Accept-Encoding", "gzip");
         if (token != null && !token.isEmpty()) conn.setRequestProperty("X-User-Token", token);
         if (contentType != null) conn.setRequestProperty("Content-Type", contentType);
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(30000);
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(15000);
         if (body != null) {
             conn.setDoOutput(true);
             byte[] bytes = body.getBytes("UTF-8");
@@ -396,6 +448,10 @@ public class LxnsApi {
         try {
             int code = conn.getResponseCode();
             InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            String enc = conn.getContentEncoding();
+            if (is != null && enc != null && enc.toLowerCase(Locale.ROOT).contains("gzip")) {
+                is = new GZIPInputStream(is);
+            }
             ByteArrayOutputStream bo = new ByteArrayOutputStream(16384);
             byte[] buf = new byte[8192];
             int n;

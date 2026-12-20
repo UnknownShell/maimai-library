@@ -32,22 +32,28 @@ public class ProberRecord {
             r.achievements = o.optDouble("achievements", 0);
             r.ds = o.optDouble("ds", 0);
             r.dxScore = o.optInt("dxScore", o.optInt("dx_score", 0));
-            r.fc = o.optString("fc", "");
-            r.fs = o.optString("fs", "");
-            r.level = o.optString("level", "");
+            r.fc = cleanNullStr(o.optString("fc", ""));
+            r.fs = cleanNullStr(o.optString("fs", ""));
+            r.level = cleanNullStr(o.optString("level", ""));
             r.levelIndex = o.optInt("level_index", 0);
-            r.levelLabel = o.optString("level_label", "");
+            r.levelLabel = cleanNullStr(o.optString("level_label", ""));
             r.ra = o.optInt("ra", 0);
-            r.rate = o.optString("rate", "");
+            r.rate = cleanNullStr(o.optString("rate", ""));
             r.songId = o.optInt("song_id", 0);
-            r.title = o.optString("title", "");
-            r.type = o.optString("type", "");
+            r.title = cleanNullStr(o.optString("title", ""));
+            r.type = cleanNullStr(o.optString("type", ""));
             out.add(r);
         }
         return out;
     }
 
+    private static String cleanNullStr(String s) {
+        if (s == null || "null".equals(s)) return "";
+        return s.trim();
+    }
+
     public int computedRating() {
+        if (ds <= 0 && ra > 0) return ra;
         return RatingCalc.achievementToRating(
                 (int) Math.round(ds * 10.0),
                 (int) Math.round(achievements * 10000.0));
@@ -94,12 +100,26 @@ public class ProberRecord {
     }
 
     public String getRankAsset() {
-        switch (rate) {
+        String r = rate == null ? "" : rate.toLowerCase(java.util.Locale.ROOT).trim().replace("+", "p");
+        switch (r) {
             case "d": case "c": case "b": case "bb": case "bbb":
             case "a": case "aa": case "aaa":
             case "s": case "sp": case "ss": case "ssp": case "sss": case "sssp":
-                return "prober/mmd_player_rtsong_" + rate + ".png";
+                return "prober/mmd_player_rtsong_" + r + ".png";
             default:
+                if (achievements >= 100.5) return "prober/mmd_player_rtsong_sssp.png";
+                if (achievements >= 100.0) return "prober/mmd_player_rtsong_sss.png";
+                if (achievements >= 99.5) return "prober/mmd_player_rtsong_ssp.png";
+                if (achievements >= 99.0) return "prober/mmd_player_rtsong_ss.png";
+                if (achievements >= 98.0) return "prober/mmd_player_rtsong_sp.png";
+                if (achievements >= 97.0) return "prober/mmd_player_rtsong_s.png";
+                if (achievements >= 94.0) return "prober/mmd_player_rtsong_aaa.png";
+                if (achievements >= 90.0) return "prober/mmd_player_rtsong_aa.png";
+                if (achievements >= 80.0) return "prober/mmd_player_rtsong_a.png";
+                if (achievements >= 75.0) return "prober/mmd_player_rtsong_bbb.png";
+                if (achievements >= 70.0) return "prober/mmd_player_rtsong_bb.png";
+                if (achievements >= 60.0) return "prober/mmd_player_rtsong_b.png";
+                if (achievements >= 50.0) return "prober/mmd_player_rtsong_c.png";
                 return "prober/mmd_player_rtsong_d.png";
         }
     }

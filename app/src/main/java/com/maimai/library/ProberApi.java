@@ -116,16 +116,13 @@ public class ProberApi {
     public static void fetchRecords(final Context ctx, final String cookie, final RecordsCallback cb) {
         EXEC.execute(new Runnable() {
             public void run() {
-                // Refresh music_data opportunistically so CN is_new stays accurate
-                tryRefreshMusicData(ctx);
-
                 HttpURLConnection conn = null;
                 try {
                     URL u = new URL(BASE + "/api/maimaidxprober/player/records");
                     conn = (HttpURLConnection) u.openConnection();
                     conn.setRequestMethod("GET");
-                    conn.setConnectTimeout(30000);
-                    conn.setReadTimeout(30000);
+                    conn.setConnectTimeout(12000);
+                    conn.setReadTimeout(18000);
                     conn.setRequestProperty("Cookie", cookie);
                     conn.setRequestProperty("Accept-Encoding", "gzip");
 
@@ -161,9 +158,40 @@ public class ProberApi {
         });
     }
 
-    private static void tryRefreshMusicData(Context ctx) {
-        try {
-            DataSourceManager.updateB50SourceSync(ctx);
-        } catch (Exception ignore) {}
+    /**
+     * Refreshes LXNS B15 song scope and CN music_data concurrently in the background,
+     * invoking {@code onUpdated} on the main thread only if local metadata actually changed.
+     */
+    public static void refreshMetadataAsync(final Context ctx, final Runnable onUpdated) {
+        final Context appCtx = ctx.getApplicationContext();
+        EXEC.execute(new Runnable() {
+            public void run() {
+                boolean updated = false;
+                try {
+                    if (LxnsApi.refreshB15ScopeSync(appCtx, false)) {
+                        updated = true;
+                    }
+                } catch (Exception ignore) {}
+                if (updated && onUpdated != null) {
+                    MAIN.post(onUpdated);
+                }
+            }
+        });
+        EXEC.execute(new Runnable() {
+            public void run() {
+                try {
+                    String cached = ProberPrefs.getCachedMusicData(appCtx);
+                    long lastMs = appCtx.getSharedPreferences("data_source_prefs", Context.MODE_PRIVATE)
+                            .getLong("b50_last_ms", 0L);
+                    if (cached == null || cached.isEmpty()
+                            || System.currentTimeMillis() - lastMs > 12L * 3600L * 1000L) {
+                        DataSourceManager.updateB50SourceSync(appCtx);
+                        if (onUpdated != null) {
+                            MAIN.post(onUpdated);
+                        }
+                    }
+                } catch (Exception ignore) {}
+            }
+        });
     }
 }

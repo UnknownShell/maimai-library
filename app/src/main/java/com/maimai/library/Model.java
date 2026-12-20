@@ -63,6 +63,9 @@ public class Model {
     public static final List<TagInfo> TAGS = new ArrayList<>();
     public static final Set<Integer> CN_NEW_IDS = new HashSet<>();
     public static final Set<Integer> CN_KNOWN_IDS = new HashSet<>();
+    public static final Set<Integer> LXNS_B15_IDS = new HashSet<>();
+    public static final Map<String, Double> LXNS_CHART_DS = new HashMap<>();
+    public static volatile String lxnsB15Label = "";
     public static final Map<Integer, String> CN_FROM = new HashMap<>();
     public static volatile boolean hasCnDb = false;
     public static final Map<Integer, Song> BY_DF_ID = new HashMap<>();
@@ -88,6 +91,9 @@ public class Model {
             TAGS.clear();
             CN_NEW_IDS.clear();
             CN_KNOWN_IDS.clear();
+            LXNS_B15_IDS.clear();
+            LXNS_CHART_DS.clear();
+            lxnsB15Label = "";
             CN_FROM.clear();
             hasCnDb = false;
             BY_DF_ID.clear();
@@ -244,6 +250,7 @@ public class Model {
             if (cachedMusic != null && !cachedMusic.isEmpty()) {
                 try { updateCnMetaFromMusicData(new JSONArray(cachedMusic)); } catch (Exception ignore) {}
             }
+            loadLxnsScopeCache(ctx);
             loadOnlineAliasesCache(ctx);
         } catch (Exception e) {
             throw new RuntimeException("Failed to parse data.json", e);
@@ -419,9 +426,115 @@ public class Model {
     }
 
     public static synchronized boolean isCnNew(int dfId) {
+        if (!LXNS_B15_IDS.isEmpty()) return LXNS_B15_IDS.contains(dfId);
         if (!CN_NEW_IDS.isEmpty()) return CN_NEW_IDS.contains(dfId);
         Song s = BY_DF_ID.get(dfId);
         return s != null && s.isNew;
+    }
+
+    public static synchronized String getB15ScopeLabel() {
+        return lxnsB15Label == null ? "" : lxnsB15Label;
+    }
+
+    public static synchronized double getLxnsChartDs(int dfId, int diffIdx) {
+        Double v = LXNS_CHART_DS.get(dfId + ":" + diffIdx);
+        return v != null ? v : 0.0;
+    }
+
+    public static void loadLxnsScopeCache(Context ctx) {
+        if (ctx == null) return;
+        File f = new File(ctx.getApplicationContext().getFilesDir(), "lxns_song_scope.json");
+        if (!f.exists() || f.length() < 100) return;
+        try (FileInputStream fis = new FileInputStream(f)) {
+            JSONObject root = new JSONObject(readStream(fis));
+            updateB15ScopeFromLxns(root);
+        } catch (Exception ignore) {}
+    }
+
+    /**
+     * Updates B15 (new charts) scope and fallback chart constants from LXNS public
+     * /api/v0/maimai/song/list?notes=false. Tracks chart-level versions for the latest
+     * two major versions (e.g. 25500 舞萌DX 2026 + 26000 舞萌DX 2027).
+     */
+    public static synchronized void updateB15ScopeFromLxns(JSONObject root) {
+        if (root == null) return;
+        JSONArray versArr = root.optJSONArray("versions");
+        JSONArray songsArr = root.optJSONArray("songs");
+        if (versArr == null || songsArr == null || versArr.length() == 0 || songsArr.length() == 0) return;
+
+        Map<Integer, String> verTitles = new HashMap<>();
+        List<Integer> verNums = new ArrayList<>();
+        for (int i = 0; i < versArr.length(); i++) {
+            JSONObject vo = versArr.optJSONObject(i);
+            if (vo == null) continue;
+            int v = vo.optInt("version", 0);
+            String t = vo.optString("title", "").trim();
+            if (v > 0 && !verTitles.containsKey(v)) {
+                verTitles.put(v, t);
+                verNums.add(v);
+            }
+        }
+        if (verNums.isEmpty()) return;
+        java.util.Collections.sort(verNums);
+        int latestVer = verNums.get(verNums.size() - 1);
+        int prevVer = verNums.size() >= 2 ? verNums.get(verNums.size() - 2) : latestVer;
+
+        Set<Integer> b15 = new HashSet<>();
+        Map<String, Double> dsMap = new HashMap<>();
+        for (int i = 0; i < songsArr.length(); i++) {
+            JSONObject s = songsArr.optJSONObject(i);
+            if (s == null) continue;
+            int sid = s.optInt("id", 0);
+            if (sid <= 0 || sid >= 100000) continue; // exclude utage/buddy
+            int sVer = s.optInt("version", 0);
+            String title = s.optString("title", "");
+            JSONObject diffs = s.optJSONObject("difficulties");
+            if (diffs == null) continue;
+
+            for (String typeKey : new String[]{"standard", "dx"}) {
+                JSONArray chs = diffs.optJSONArray(typeKey);
+                if (chs == null || chs.length() == 0) continue;
+                int dfId = ("dx".equals(typeKey) && sid < 10000) ? (10000 + sid) : sid;
+                int maxChartVer = 0;
+                for (int k = 0; k < chs.length(); k++) {
+                    JSONObject ch = chs.optJSONObject(k);
+                    if (ch == null) continue;
+                    int cv = ch.optInt("version", sVer);
+                    if (cv > maxChartVer) maxChartVer = cv;
+                    int dIdx = ch.optInt("difficulty", -1);
+                    double lvVal = ch.optDouble("level_value", 0);
+                    if (dIdx >= 0 && lvVal > 0) {
+                        dsMap.put(dfId + ":" + dIdx, lvVal);
+                    }
+                }
+                if (maxChartVer >= prevVer) {
+                    b15.add(dfId);
+                    Song local = BY_DF_ID.get(dfId);
+                    if (local == null) local = findByUnionSong(dfId, title);
+                    if (local != null) {
+                        for (Sheet sh : local.sheets) {
+                            if (sh.id <= 0) continue;
+                            boolean matchType = "dx".equals(typeKey)
+                                    ? "DX".equalsIgnoreCase(sh.type)
+                                    : ("STD".equalsIgnoreCase(sh.type) || "SD".equalsIgnoreCase(sh.type));
+                            if (matchType) b15.add(sh.id);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!b15.isEmpty()) {
+            LXNS_B15_IDS.clear();
+            LXNS_B15_IDS.addAll(b15);
+            String pTitle = verTitles.containsKey(prevVer) ? verTitles.get(prevVer) : String.valueOf(prevVer);
+            String lTitle = verTitles.containsKey(latestVer) ? verTitles.get(latestVer) : String.valueOf(latestVer);
+            lxnsB15Label = (prevVer == latestVer) ? lTitle : (pTitle + " + " + lTitle);
+        }
+        if (!dsMap.isEmpty()) {
+            LXNS_CHART_DS.clear();
+            LXNS_CHART_DS.putAll(dsMap);
+        }
     }
 
     public static synchronized String cnFromStrict(int dfId) {
@@ -509,16 +622,18 @@ public class Model {
             }
         }
 
-        String latestCnVer = "";
         int maxYear = -1;
+        int prevYear = -1;
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
             String ver = o.optString("version", "").trim();
             int y = parseDxYear(ver);
             if (y > maxYear) {
+                prevYear = maxYear;
                 maxYear = y;
-                latestCnVer = ver;
+            } else if (y < maxYear && y > prevYear) {
+                prevYear = y;
             }
         }
 
@@ -551,7 +666,8 @@ public class Model {
                 if (!artMatch.isEmpty()) picked = artMatch;
             }
 
-            boolean isNewVer = !latestCnVer.isEmpty() && latestCnVer.equals(ver);
+            int vy = parseDxYear(ver);
+            boolean isNewVer = maxYear > 0 && (vy == maxYear || (prevYear > 0 && vy == prevYear));
             for (Song s : picked) {
                 for (Sheet sh : s.sheets) {
                     if (sh.id <= 0) continue;

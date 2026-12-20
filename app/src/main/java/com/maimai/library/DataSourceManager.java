@@ -180,7 +180,7 @@ public class DataSourceManager {
     }
 
     private static String updateLibrarySync(Context ctx) throws Exception {
-        String raw = httpGet(URL_DXDATA, "MaimaiLibrary/1.2.0");
+        String raw = httpGet(URL_DXDATA, "MaimaiLibrary/1.2.1");
         JSONObject dx = new JSONObject(raw);
         JSONArray srcSongs = dx.optJSONArray("songs");
         if (srcSongs == null || srcSongs.length() < 100) {
@@ -471,7 +471,7 @@ public class DataSourceManager {
         String[] urls = {URL_CRAZYKID_MAIDATA_CDN, URL_CRAZYKID_MAIDATA_RAW};
         for (String u : urls) {
             try {
-                String candidate = httpGet(u, "MaimaiLibrary/1.2.0");
+                String candidate = httpGet(u, "MaimaiLibrary/1.2.1");
                 JSONArray check = new JSONArray(candidate);
                 if (check.length() > 100) {
                     musicJson = candidate;
@@ -486,7 +486,7 @@ public class DataSourceManager {
         String verTag = "";
         for (String ru : new String[]{URL_CRAZYKID_README_CDN, URL_CRAZYKID_README_RAW}) {
             try {
-                String md = httpGet(ru, "MaimaiLibrary/1.2.0");
+                String md = httpGet(ru, "MaimaiLibrary/1.2.1");
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("Ver\\.[A-Za-z0-9._-]+").matcher(md);
                 if (m.find()) {
                     verTag = m.group(0);
@@ -499,13 +499,18 @@ public class DataSourceManager {
         JSONArray arr = new JSONArray(musicJson);
         Model.updateCnMetaFromMusicData(arr);
 
+        // Keep B15 scope synchronized with LXNS song/list
+        LxnsApi.refreshB15ScopeSync(ctx, true);
+
+        String scope = Model.getB15ScopeLabel();
         String usedSource = verTag.isEmpty() ? ("CrazyKidCN · " + arr.length() + " 首") : (verTag + " · " + arr.length() + " 首");
         String now = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(new Date());
         prefs(ctx).edit()
                 .putString("b50_data_version", usedSource)
                 .putString("b50_last_time", now)
+                .putLong("b50_last_ms", System.currentTimeMillis())
                 .apply();
-        return "Rating 歌曲数据源已更新 (" + usedSource + ")";
+        return "Rating 数据源已更新 (" + usedSource + (scope.isEmpty() ? "" : " | B15: " + scope) + ")";
     }
 
     private static String locName(JSONObject loc, String prefLang) {

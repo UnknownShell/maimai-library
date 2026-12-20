@@ -172,6 +172,7 @@ public class ProberActivity extends Activity {
                 if (item instanceof ProberRecord) {
                     ProberRecord rec = (ProberRecord) item;
                     Model.Song s = Model.byDfId(rec.songId);
+                    if (s == null) s = Model.findByUnionSong(rec.songId, rec.title);
                     if (s != null) {
                         Intent it = new Intent(ProberActivity.this, DetailActivity.class);
                         it.putExtra("songId", s.id);
@@ -194,24 +195,43 @@ public class ProberActivity extends Activity {
         listView.setSelection(0);
     }
 
+    private boolean loadCachedRecordsImmediately() {
+        String cached = ProberPrefs.getCachedRecords(this);
+        if (cached == null || cached.isEmpty()) return false;
+        try {
+            JSONObject root = new JSONObject(cached);
+            allRecords.clear();
+            allRecords.addAll(ProberRecord.parseArray(root.optJSONArray("records")));
+            if (!allRecords.isEmpty()) {
+                rebuildLists(true);
+                return true;
+            }
+        } catch (Exception ignore) {}
+        return false;
+    }
+
     private void loadRecords() {
-        String cookie = ProberPrefs.getCookie(this);
+        final String cookie = ProberPrefs.getCookie(this);
         final String lxTok = ProberPrefs.getLxnsToken(this);
         String activeSrc = ProberPrefs.getActiveProberSource(this);
         boolean useLxns = ("lxns".equals(activeSrc) && !lxTok.isEmpty()) || (cookie.isEmpty() && !lxTok.isEmpty());
 
-        if (useLxns) {
-            String cached = ProberPrefs.getCachedRecords(this);
-            if (cached != null && !cached.isEmpty()) {
-                try {
-                    JSONObject root = new JSONObject(cached);
-                    allRecords.clear();
-                    allRecords.addAll(ProberRecord.parseArray(root.optJSONArray("records")));
-                    rebuildLists(true);
-                } catch (Exception ignore) {}
+        final boolean hasCache = loadCachedRecordsImmediately();
+
+        // Refresh LXNS B15 scope and CN music_data concurrently without blocking score fetch
+        ProberApi.refreshMetadataAsync(this, new Runnable() {
+            public void run() {
+                if (!isFinishing() && !isDestroyed() && !allRecords.isEmpty()) {
+                    rebuildLists(loadingBar.getVisibility() == View.VISIBLE);
+                }
             }
+        });
+
+        if (useLxns) {
             loadingBar.setVisibility(View.VISIBLE);
-            statusView.setText("正在同步落雪个人 API 成绩...");
+            statusView.setText(hasCache
+                    ? "已加载缓存 · 正在后台同步落雪成绩..."
+                    : "正在同步落雪个人 API 成绩...");
             LxnsApi.syncPersonalScoresAsync(this, lxTok, new DataSourceManager.UpdateCallback() {
                 public void onDone(boolean ok, String message) {
                     loadingBar.setVisibility(View.GONE);
@@ -224,30 +244,27 @@ public class ProberActivity extends Activity {
                             Toast.makeText(ProberActivity.this, message, Toast.LENGTH_SHORT).show();
                         } catch (Exception ignore) {}
                     } else if (allRecords.isEmpty()) {
+                        statusView.setText("落雪同步失败：" + message);
                         Toast.makeText(ProberActivity.this, "落雪同步失败: " + message, Toast.LENGTH_SHORT).show();
+                    } else {
+                        rebuildLists(true);
+                        Toast.makeText(ProberActivity.this, "刷新失败，已显示缓存: " + message, Toast.LENGTH_SHORT).show();
                     }
                 }
             });
             return;
         }
         if (cookie.isEmpty()) {
-            String cached = ProberPrefs.getCachedRecords(this);
-            if (cached != null && !cached.isEmpty()) {
-                try {
-                    JSONObject root = new JSONObject(cached);
-                    allRecords.clear();
-                    allRecords.addAll(ProberRecord.parseArray(root.optJSONArray("records")));
-                    rebuildLists(true);
-                    return;
-                } catch (Exception ignore) {}
-            }
+            if (hasCache) return;
             Toast.makeText(this, "请先登录查分器账户", Toast.LENGTH_SHORT).show();
             startActivity(new Intent(this, LoginActivity.class));
             finish();
             return;
         }
         loadingBar.setVisibility(View.VISIBLE);
-        statusView.setText("正在向水鱼网请求成绩...");
+        statusView.setText(hasCache
+                ? "已加载缓存 · 正在后台刷新水鱼成绩..."
+                : "正在向水鱼网请求成绩...");
         ProberApi.fetchRecords(this, cookie, new ProberApi.RecordsCallback() {
             public void onSuccess(String rawJson, JSONObject root, boolean fromCache) {
                 loadingBar.setVisibility(View.GONE);
@@ -262,10 +279,15 @@ public class ProberActivity extends Activity {
 
             public void onError(String message, boolean needRelogin) {
                 loadingBar.setVisibility(View.GONE);
-                Toast.makeText(ProberActivity.this, message, Toast.LENGTH_SHORT).show();
-                if (needRelogin) {
-                    startActivity(new Intent(ProberActivity.this, LoginActivity.class));
-                    finish();
+                if (allRecords.isEmpty()) {
+                    Toast.makeText(ProberActivity.this, message, Toast.LENGTH_SHORT).show();
+                    if (needRelogin) {
+                        startActivity(new Intent(ProberActivity.this, LoginActivity.class));
+                        finish();
+                    }
+                } else {
+                    rebuildLists(true);
+                    Toast.makeText(ProberActivity.this, "刷新失败，已显示缓存: " + message, Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -308,8 +330,10 @@ public class ProberActivity extends Activity {
         tabOld.setText("历史版本：" + oldSum);
         tabNew.setText("现行版本：" + newSum);
         String srcTag = "lxns".equals(ProberPrefs.getActiveProberSource(this)) ? "[落雪] " : "[水鱼] ";
+        String scope = Model.getB15ScopeLabel();
         statusView.setText((fromCache ? "[缓存] " : srcTag) + "总 Rating：" + (oldSum + newSum)
-                + " · 历史 " + oldList.size() + " 条 / 现行 " + newList.size() + " 条");
+                + " · 历史 " + oldList.size() + " / 现行 " + newList.size()
+                + (scope.isEmpty() ? "" : "\nB15 范围（跟随落雪）：" + scope));
         adapter.notifyDataSetChanged();
 
         if (unmatched && !unmatchedShown) {
