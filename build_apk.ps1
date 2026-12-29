@@ -52,8 +52,14 @@ if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 $manifest = Join-Path $src 'AndroidManifest.xml'
 $assets = Join-Path $src 'assets'
 $baseApk = Join-Path $build 'base.apk'
+[xml]$mXml = Get-Content $manifest -Encoding UTF8
+$nsUri = 'http://schemas.android.com/apk/res/android'
+$vCode = $mXml.manifest.GetAttribute('versionCode', $nsUri)
+if (-not $vCode) { $vCode = '38' }
+$vName = $mXml.manifest.GetAttribute('versionName', $nsUri)
+if (-not $vName) { $vName = '1.2.2-pre.1' }
 & $aapt2 link -o $baseApk -I $androidJar --manifest $manifest -R $compiledRes -A $assets --java $genDir `
-    --min-sdk-version 21 --target-sdk-version 34 --version-code 33 --version-name 1.0.9 --auto-add-overlay
+    --min-sdk-version 21 --target-sdk-version 34 --version-code $vCode --version-name $vName --auto-add-overlay
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
 # --- 3) compile java ---

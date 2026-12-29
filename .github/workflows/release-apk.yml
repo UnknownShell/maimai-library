@@ -119,11 +119,20 @@ jobs:
           "$BT_DIR/zipalign" -f -p 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"
 
           if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.keystore
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > release.keystore
             KS_FILE="release.keystore"
             KS_PASS="${ANDROID_KEYSTORE_PASS:-android}"
-            KEY_ALIAS="${ANDROID_KEY_ALIAS:-androiddebugkey}"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS:-}"
+            if [ -z "$KEY_ALIAS" ]; then
+              if keytool -list -keystore "$KS_FILE" -storepass "$KS_PASS" -alias androiddebugkey >/dev/null 2>&1; then
+                KEY_ALIAS="androiddebugkey"
+              else
+                KEY_ALIAS="$(keytool -list -keystore "$KS_FILE" -storepass "$KS_PASS" 2>/dev/null | awk -F',' '/PrivateKeyEntry/{print $1; exit}')"
+                KEY_ALIAS="${KEY_ALIAS:-androiddebugkey}"
+              fi
+            fi
             KEY_PASS="${ANDROID_KEY_PASS:-$KS_PASS}"
+            KS_SOURCE="GitHub Secret (ANDROID_KEYSTORE_BASE64)"
           else
             KS_FILE="debug.keystore"
             KS_PASS="android"
@@ -132,13 +141,22 @@ jobs:
             keytool -genkeypair -v -keystore "$KS_FILE" -storepass "$KS_PASS" -keypass "$KEY_PASS" \
               -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+            KS_SOURCE="Ephemeral debug.keystore (no ANDROID_KEYSTORE_BASE64 secret configured)"
           fi
 
           FINAL_APK="$OUT/maimai-library-${TAG}.apk"
           "$BT_DIR/apksigner" sign --ks "$KS_FILE" \
             --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
             --ks-key-alias "$KEY_ALIAS" --out "$FINAL_APK" "$BUILD/aligned.apk"
-          "$BT_DIR/apksigner" verify --print-certs "$FINAL_APK"
+          CERT_OUT="$("$BT_DIR/apksigner" verify --print-certs "$FINAL_APK")"
+          echo "$CERT_OUT"
+          {
+            echo "### APK Signing Info"
+            echo "- Source: \`$KS_SOURCE\`"
+            echo '```text'
+            echo "$CERT_OUT"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           ls -lh "$FINAL_APK"
 
       - name: Publish GitHub Release
