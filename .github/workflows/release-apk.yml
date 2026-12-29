@@ -14,6 +14,10 @@ on:
         description: 'Mark as pre-release'
         type: boolean
         default: true
+      package_name:
+        description: 'Optional manifest package name override (e.g. com.maimai.library.pre)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -51,10 +55,11 @@ jobs:
         id: meta
         run: |
           python3 - <<'PY'
-          import os, re, xml.etree.ElementTree as ET
+          import os, xml.etree.ElementTree as ET
           tree = ET.parse("app/src/main/AndroidManifest.xml")
           root = tree.getroot()
           ns = "{http://schemas.android.com/apk/res/android}"
+          base_pkg = root.attrib.get("package", "com.maimai.library")
           vcode = root.attrib.get(ns + "versionCode", "38")
           vname = root.attrib.get(ns + "versionName", "1.0.0")
           ref_type = os.environ.get("GITHUB_REF_TYPE", "")
@@ -70,15 +75,27 @@ jobs:
               is_pre = ("-" in tag)
           else:
               is_pre = (os.environ.get("INPUT_PRERELEASE", "true").lower() == "true") or ("-" in tag)
+          inp_pkg = os.environ.get("INPUT_PACKAGE_NAME", "").strip()
+          has_ks = (os.environ.get("HAS_KEYSTORE", "false").lower() == "true")
+          if inp_pkg:
+              pkg = inp_pkg
+          elif is_pre and not has_ks:
+              pkg = base_pkg + ".pre"
+          else:
+              pkg = base_pkg
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               f.write(f"vcode={vcode}\n")
               f.write(f"vname={vname}\n")
               f.write(f"tag={tag}\n")
               f.write(f"prerelease={'true' if is_pre else 'false'}\n")
+              f.write(f"base_package={base_pkg}\n")
+              f.write(f"package_name={pkg}\n")
           PY
         env:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_PACKAGE_NAME: ${{ inputs.package_name }}
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
 
       - name: Build & sign APK
         env:
@@ -96,16 +113,27 @@ jobs:
           TAG="${{ steps.meta.outputs.tag }}"
           VCODE="${{ steps.meta.outputs.vcode }}"
           VNAME="${{ steps.meta.outputs.vname }}"
+          BASE_PKG="${{ steps.meta.outputs.base_package }}"
+          TARGET_PKG="${{ steps.meta.outputs.package_name }}"
 
           rm -rf "$BUILD" "$OUT"
           mkdir -p "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$OUT"
 
-          "$BT_DIR/aapt2" compile --dir "$SRC/res" -o "$BUILD/compiled_res.zip"
+          RES_SRC="$SRC/res"
+          LINK_FLAGS=()
+          if [ -n "$TARGET_PKG" ] && [ "$TARGET_PKG" != "$BASE_PKG" ]; then
+            RES_SRC="$BUILD/res_override"
+            cp -r "$SRC/res" "$RES_SRC"
+            sed -i 's|>maimai library<|>maimai library (Pre)<|' "$RES_SRC/values/strings.xml"
+            LINK_FLAGS+=(--rename-manifest-package "$TARGET_PKG")
+          fi
+
+          "$BT_DIR/aapt2" compile --dir "$RES_SRC" -o "$BUILD/compiled_res.zip"
           "$BT_DIR/aapt2" link -o "$BUILD/base.apk" -I "$ANDROID_JAR" \
             --manifest "$SRC/AndroidManifest.xml" \
             -R "$BUILD/compiled_res.zip" -A "$SRC/assets" --java "$BUILD/gen" \
             --min-sdk-version 21 --target-sdk-version 34 \
-            --version-code "$VCODE" --version-name "$VNAME" --auto-add-overlay
+            --version-code "$VCODE" --version-name "$VNAME" "${LINK_FLAGS[@]}" --auto-add-overlay
 
           find "$SRC/java" "$BUILD/gen" -name "*.java" > "$BUILD/sources.txt"
           javac -encoding UTF-8 -source 1.8 -target 1.8 \
@@ -152,6 +180,8 @@ jobs:
           echo "$CERT_OUT"
           {
             echo "### APK Signing Info"
+            echo "- Package: \`$TARGET_PKG\`"
+            echo "- Version: \`$VNAME\` (\`$VCODE\`)"
             echo "- Source: \`$KS_SOURCE\`"
             echo '```text'
             echo "$CERT_OUT"
