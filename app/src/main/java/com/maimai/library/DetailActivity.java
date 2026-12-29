@@ -350,7 +350,7 @@ public class DetailActivity extends Activity {
             metaChips.addView(makeHeroChip("BPM " + fmt(s.bpm), true));
         }
         if (s.version != null && !s.version.isEmpty()) {
-            metaChips.addView(makeHeroChip(s.version, false));
+            metaChips.addView(makeHeroChip(s.version, true));
         }
         if (s.isNew) metaChips.addView(makeHeroChip("NEW", true));
         if (s.isLocked) metaChips.addView(makeHeroChip("🔒 未解禁", false));
@@ -597,38 +597,56 @@ public class DetailActivity extends Activity {
         wb.setElevation(dp(2));
         wb.setPadding(dp(14), dp(13), dp(14), dp(14));
 
-        // 1) Header Row: Type Badge + Big Internal Constant + Special + Fit Diff Pill
+        // 1) Header Row: Official Type Icon (DX / STD) + Diff/Lv/Constant + Compact Fit Diff Pill
         LinearLayout headRow = new LinearLayout(this);
         headRow.setOrientation(LinearLayout.HORIZONTAL);
         headRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView typeBadge = new TextView(this);
         String tpStr = (sh.type == null || sh.type.isEmpty()) ? "STD" : sh.type;
-        typeBadge.setText(tpStr);
-        typeBadge.setTextColor(0xFFFFFFFF);
-        typeBadge.setTextSize(10f);
-        typeBadge.setTypeface(Typeface.DEFAULT_BOLD);
-        int typeCol = "DX".equalsIgnoreCase(tpStr) ? 0xFFF97316
-                : (("宴".equals(tpStr) || "BUDDY".equalsIgnoreCase(tpStr)) ? 0xFFEC4899 : 0xFF3B82F6);
-        typeBadge.setBackground(round(typeCol, 7, 0));
-        typeBadge.setPadding(dp(8), dp(3), dp(8), dp(3));
-        headRow.addView(typeBadge);
+        String typeAsset = "DX".equalsIgnoreCase(tpStr) ? "union_b50/DX.png"
+                : ("STD".equalsIgnoreCase(tpStr) ? "union_b50/SD.png" : null);
+        Bitmap typeBmp = (typeAsset != null) ? Covers.loadAssetCached(this, typeAsset) : null;
+        if (typeBmp != null) {
+            ImageView typeIv = new ImageView(this);
+            typeIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            typeIv.setImageBitmap(typeBmp);
+            headRow.addView(typeIv, new LinearLayout.LayoutParams(dp(48), dp(18)));
+        } else {
+            TextView typeBadge = new TextView(this);
+            typeBadge.setText(tpStr);
+            typeBadge.setTextColor(0xFFFFFFFF);
+            typeBadge.setTextSize(10f);
+            typeBadge.setTypeface(Typeface.DEFAULT_BOLD);
+            int typeCol = "DX".equalsIgnoreCase(tpStr) ? 0xFFF97316
+                    : (("宴".equals(tpStr) || "BUDDY".equalsIgnoreCase(tpStr)) ? 0xFFEC4899 : 0xFF3B82F6);
+            typeBadge.setBackground(round(typeCol, 7, 0));
+            typeBadge.setPadding(dp(8), dp(3), dp(8), dp(3));
+            headRow.addView(typeBadge);
+        }
+
+        LinearLayout titleWrap = new LinearLayout(this);
+        titleWrap.setOrientation(LinearLayout.HORIZONTAL);
+        titleWrap.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams twlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        twlp.leftMargin = dp(6);
 
         TextView dsBig = new TextView(this);
+        String dLbl = (sh.diff != null && !sh.diff.isEmpty()) ? shortDiffTabLabel(sh.diff) : "";
         if (sh.hasInternal && sh.internal > 0) {
-            dsBig.setText("定数 " + fmt(sh.internal));
+            String dsNum = String.format(Locale.US, "%.1f", sh.internal);
+            dsBig.setText(dLbl.isEmpty() ? dsNum : (dLbl + " " + dsNum));
         } else if (sh.level != null && !sh.level.isEmpty()) {
-            dsBig.setText("Lv " + sh.level);
+            dsBig.setText(dLbl.isEmpty() ? ("Lv " + sh.level) : (dLbl + " Lv " + sh.level));
         } else {
-            dsBig.setText(sh.diff);
+            dsBig.setText(dLbl.isEmpty() ? "-" : dLbl);
         }
         dsBig.setTextColor(UiTheme.ON_SURFACE);
-        dsBig.setTextSize(17.5f);
+        dsBig.setTextSize(14.5f);
         dsBig.setTypeface(Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams dslp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dslp.leftMargin = dp(8);
-        headRow.addView(dsBig, dslp);
+        dsBig.setSingleLine(true);
+        titleWrap.addView(dsBig, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (sh.special) {
             TextView sp = new TextView(this);
@@ -640,11 +658,17 @@ public class DetailActivity extends Activity {
             sp.setPadding(dp(6), dp(2), dp(6), dp(2));
             LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            splp.leftMargin = dp(6);
-            headRow.addView(sp, splp);
+            splp.leftMargin = dp(5);
+            titleWrap.addView(sp, splp);
         }
+        headRow.addView(titleWrap, twlp);
 
-        headRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        LinearLayout rightSlot = new LinearLayout(this);
+        rightSlot.setOrientation(LinearLayout.HORIZONTAL);
+        rightSlot.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rSlotLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rSlotLp.leftMargin = dp(6);
 
         final DetailTools.ChartStat cs = findChartStat(sh, dIdx);
         if (cs != null && (cs.hasFitDiff || cs.avg > 0)) {
@@ -664,17 +688,19 @@ public class DetailActivity extends Activity {
             }
             fitPill.setText(fb.toString());
             fitPill.setTextColor(UiTheme.ON_PRIMARY_CONTAINER);
-            fitPill.setTextSize(10f);
+            fitPill.setTextSize(9.5f);
             fitPill.setTypeface(Typeface.DEFAULT_BOLD);
             fitPill.setBackground(UiTheme.primaryContainerBg(this, 10));
-            fitPill.setPadding(dp(8), dp(4), dp(8), dp(4));
+            fitPill.setPadding(dp(7), dp(3.5f), dp(7), dp(3.5f));
             fitPill.setMaxLines(1);
             fitPill.setEllipsize(TextUtils.TruncateAt.END);
             fitPill.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { DetailTools.showChartStatsDialog(DetailActivity.this, song, sh, cs); }
             });
-            headRow.addView(fitPill);
+            rightSlot.addView(fitPill, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
+        headRow.addView(rightSlot, rSlotLp);
         wb.addView(headRow);
 
         // 2) Personal Best Score Card (with real Rank / FC / FS icons)
