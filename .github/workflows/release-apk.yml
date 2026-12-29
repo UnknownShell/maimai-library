@@ -1,0 +1,174 @@
+name: Build & Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.2.2-pre.1); defaults to v<versionName>'
+        required: false
+        default: ''
+      prerelease:
+        description: 'Mark as pre-release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Ensure Android SDK 34 & Build-Tools 35.0.0
+        run: |
+          ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK=$ANDROID_SDK" >> "$GITHUB_ENV"
+          if [ ! -d "$ANDROID_SDK/build-tools/35.0.0" ] || [ ! -d "$ANDROID_SDK/platforms/android-34" ]; then
+            SDKM="$(command -v sdkmanager || find "$ANDROID_SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+            if [ -z "$SDKM" ]; then
+              echo "sdkmanager not found under $ANDROID_SDK" >&2
+              exit 1
+            fi
+            yes | "$SDKM" --licenses >/dev/null || true
+            "$SDKM" "platforms;android-34" "build-tools;35.0.0"
+          fi
+
+      - name: Resolve version & tag metadata
+        id: meta
+        run: |
+          python3 - <<'PY'
+          import os, re, xml.etree.ElementTree as ET
+          tree = ET.parse("app/src/main/AndroidManifest.xml")
+          root = tree.getroot()
+          ns = "{http://schemas.android.com/apk/res/android}"
+          vcode = root.attrib.get(ns + "versionCode", "38")
+          vname = root.attrib.get(ns + "versionName", "1.0.0")
+          ref_type = os.environ.get("GITHUB_REF_TYPE", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          inp_tag = os.environ.get("INPUT_TAG", "").strip()
+          if ref_type == "tag" and ref_name:
+              tag = ref_name
+          elif inp_tag:
+              tag = inp_tag
+          else:
+              tag = "v" + vname
+          if ref_type == "tag":
+              is_pre = ("-" in tag)
+          else:
+              is_pre = (os.environ.get("INPUT_PRERELEASE", "true").lower() == "true") or ("-" in tag)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"vcode={vcode}\n")
+              f.write(f"vname={vname}\n")
+              f.write(f"tag={tag}\n")
+              f.write(f"prerelease={'true' if is_pre else 'false'}\n")
+          PY
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+
+      - name: Build & sign APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          BT_DIR="$ANDROID_SDK/build-tools/35.0.0"
+          ANDROID_JAR="$ANDROID_SDK/platforms/android-34/android.jar"
+          SRC="app/src/main"
+          BUILD="build"
+          OUT="dist"
+          TAG="${{ steps.meta.outputs.tag }}"
+          VCODE="${{ steps.meta.outputs.vcode }}"
+          VNAME="${{ steps.meta.outputs.vname }}"
+
+          rm -rf "$BUILD" "$OUT"
+          mkdir -p "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$OUT"
+
+          "$BT_DIR/aapt2" compile --dir "$SRC/res" -o "$BUILD/compiled_res.zip"
+          "$BT_DIR/aapt2" link -o "$BUILD/base.apk" -I "$ANDROID_JAR" \
+            --manifest "$SRC/AndroidManifest.xml" \
+            -R "$BUILD/compiled_res.zip" -A "$SRC/assets" --java "$BUILD/gen" \
+            --min-sdk-version 21 --target-sdk-version 34 \
+            --version-code "$VCODE" --version-name "$VNAME" --auto-add-overlay
+
+          find "$SRC/java" "$BUILD/gen" -name "*.java" > "$BUILD/sources.txt"
+          javac -encoding UTF-8 -source 1.8 -target 1.8 \
+            -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
+            -d "$BUILD/classes" @"$BUILD/sources.txt"
+
+          jar cf "$BUILD/classes.jar" -C "$BUILD/classes" .
+          "$BT_DIR/d8" --lib "$ANDROID_JAR" --min-api 21 --output "$BUILD/dex" "$BUILD/classes.jar"
+
+          python3 pack_apk.py "$BUILD/base.apk" "$BUILD/dex/classes.dex" "$BUILD/unsigned.apk"
+          "$BT_DIR/zipalign" -f -p 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"
+
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.keystore
+            KS_FILE="release.keystore"
+            KS_PASS="${ANDROID_KEYSTORE_PASS:-android}"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS:-androiddebugkey}"
+            KEY_PASS="${ANDROID_KEY_PASS:-$KS_PASS}"
+          else
+            KS_FILE="debug.keystore"
+            KS_PASS="android"
+            KEY_ALIAS="androiddebugkey"
+            KEY_PASS="android"
+            keytool -genkeypair -v -keystore "$KS_FILE" -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          FINAL_APK="$OUT/maimai-library-${TAG}.apk"
+          "$BT_DIR/apksigner" sign --ks "$KS_FILE" \
+            --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
+            --ks-key-alias "$KEY_ALIAS" --out "$FINAL_APK" "$BUILD/aligned.apk"
+          "$BT_DIR/apksigner" verify --print-certs "$FINAL_APK"
+          ls -lh "$FINAL_APK"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          FINAL_APK="dist/maimai-library-${TAG}.apk"
+          PRE_FLAG=""
+          if [ "${{ steps.meta.outputs.prerelease }}" = "true" ]; then
+            PRE_FLAG="--prerelease"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FINAL_APK" --clobber
+          else
+            NOTES="$(git tag -l --format='%(contents)' "$TAG" | sed '/^-----BEGIN PGP SIGNATURE-----$/,$d' || true)"
+            if [ -n "$(echo "$NOTES" | tr -d '[:space:]')" ]; then
+              printf '%s\n' "$NOTES" > release_notes.txt
+              gh release create "$TAG" "$FINAL_APK" \
+                --target "${{ github.sha }}" \
+                $PRE_FLAG \
+                --title "maimai library ${TAG}" \
+                --notes-file release_notes.txt
+            else
+              gh release create "$TAG" "$FINAL_APK" \
+                --target "${{ github.sha }}" \
+                $PRE_FLAG \
+                --title "maimai library ${TAG}" \
+                --generate-notes
+            fi
+          fi
