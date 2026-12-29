@@ -107,6 +107,10 @@ public class DetailActivity extends Activity {
                     if (list.size() > 1) {
                         int next = selectedSheetIdx + (dx < 0 ? 1 : -1);
                         if (next >= 0 && next < list.size()) {
+                            MotionEvent cancelEv = MotionEvent.obtain(ev);
+                            cancelEv.setAction(MotionEvent.ACTION_CANCEL);
+                            super.dispatchTouchEvent(cancelEv);
+                            cancelEv.recycle();
                             selectedSheetIdx = next;
                             multiverExpanded = false;
                             renderDifficultyTabs();
@@ -784,8 +788,7 @@ public class DetailActivity extends Activity {
         ProberRecord myRec = (sh.id > 0 && dIdx >= 0) ? userRecordMap.get(sh.id + ":" + dIdx) : null;
         if (myRec != null) {
             LinearLayout scoreBox = new LinearLayout(this);
-            scoreBox.setOrientation(LinearLayout.HORIZONTAL);
-            scoreBox.setGravity(Gravity.CENTER_VERTICAL);
+            scoreBox.setOrientation(LinearLayout.VERTICAL);
             GradientDrawable sbg = new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
                     UiTheme.isCurrentlyDark()
@@ -798,6 +801,10 @@ public class DetailActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             slp.topMargin = dp(10);
 
+            LinearLayout scoreTop = new LinearLayout(this);
+            scoreTop.setOrientation(LinearLayout.HORIZONTAL);
+            scoreTop.setGravity(Gravity.CENTER_VERTICAL);
+
             Bitmap rankBmp = Covers.loadAssetCached(this, myRec.getRankAsset());
             if (rankBmp != null) {
                 ImageView rIv = new ImageView(this);
@@ -805,7 +812,7 @@ public class DetailActivity extends Activity {
                 rIv.setImageBitmap(rankBmp);
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(dp(48), dp(21));
                 rlp.rightMargin = dp(6);
-                scoreBox.addView(rIv, rlp);
+                scoreTop.addView(rIv, rlp);
             }
 
             if (myRec.fc != null && !myRec.fc.isEmpty()) {
@@ -818,7 +825,7 @@ public class DetailActivity extends Activity {
                         fcIv.setImageBitmap(fcBmp);
                         LinearLayout.LayoutParams fclp = new LinearLayout.LayoutParams(dp(22), dp(22));
                         fclp.rightMargin = dp(4);
-                        scoreBox.addView(fcIv, fclp);
+                        scoreTop.addView(fcIv, fclp);
                     }
                 }
             }
@@ -832,7 +839,7 @@ public class DetailActivity extends Activity {
                         fsIv.setImageBitmap(fsBmp);
                         LinearLayout.LayoutParams fslp = new LinearLayout.LayoutParams(dp(22), dp(22));
                         fslp.rightMargin = dp(6);
-                        scoreBox.addView(fsIv, fslp);
+                        scoreTop.addView(fsIv, fslp);
                     }
                 }
             }
@@ -855,7 +862,7 @@ public class DetailActivity extends Activity {
             subTv.setTextColor(UiTheme.isCurrentlyDark() ? 0xFFD4DAFA : 0xFF3D417A);
             subTv.setTextSize(10.5f);
             midScore.addView(subTv);
-            scoreBox.addView(midScore, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            scoreTop.addView(midScore, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView raPill = new TextView(this);
             raPill.setText("Ra " + myRec.computedRating());
@@ -864,7 +871,55 @@ public class DetailActivity extends Activity {
             raPill.setTypeface(Typeface.DEFAULT_BOLD);
             raPill.setBackground(UiTheme.primaryBtnBg(this, 10));
             raPill.setPadding(dp(9), dp(5), dp(9), dp(5));
-            scoreBox.addView(raPill);
+            scoreTop.addView(raPill);
+            scoreBox.addView(scoreTop);
+
+            if (sh.hasInternal && sh.internal > 0) {
+                int lx10 = (int) Math.round(sh.internal * 10.0);
+                int ax = (int) Math.round(myRec.achievements * 10000.0);
+                int curRa = myRec.computedRating();
+                int[] mAchis = {970000, 990000, 995000, 1000000, 1005000};
+                String[] mTags = {"S", "SS", "SS+", "SSS", "SSS+"};
+                int nextIdx = -1;
+                for (int i = 0; i < mAchis.length; i++) {
+                    if (ax < mAchis[i]) { nextIdx = i; break; }
+                }
+                boolean darkScore = UiTheme.isCurrentlyDark();
+                TextView deltaTv = new TextView(this);
+                if (nextIdx >= 0) {
+                    double gapNext = (mAchis[nextIdx] - ax) / 10000.0;
+                    int nextRa = RatingCalc.achievementToRating(lx10, mAchis[nextIdx]);
+                    int gainNext = Math.max(0, nextRa - curRa);
+                    StringBuilder db = new StringBuilder();
+                    db.append("距 ").append(mTags[nextIdx]).append(String.format(Locale.US, " 差 %.4f%%", gapNext));
+                    if (gainNext > 0) db.append("（+").append(gainNext).append(" Ra）");
+                    if (nextIdx < 4) {
+                        double gapTop = (1005000 - ax) / 10000.0;
+                        int topGain = Math.max(0, RatingCalc.achievementToRating(lx10, 1005000) - curRa);
+                        db.append(" · 距 SSS+ ").append(String.format(Locale.US, "%.4f%%", gapTop));
+                        if (topGain > 0) db.append("（+").append(topGain).append("）");
+                    }
+                    deltaTv.setText(db.toString());
+                    deltaTv.setTextColor(darkScore ? 0xFFFDE68A : 0xFF8A4B00);
+                    deltaTv.setBackground(round(
+                            darkScore ? 0x33FDBA4D : 0xB8FFF3C4, 8,
+                            darkScore ? 0x55FDBA4D : 0x55D98A1A));
+                } else {
+                    deltaTv.setText("已达成 SSS+ · 最高单曲 Rating");
+                    deltaTv.setTextColor(darkScore ? 0xFF86EFAC : 0xFF166534);
+                    deltaTv.setBackground(round(
+                            darkScore ? 0x3322BB5B : 0xB8DCFCE7, 8,
+                            darkScore ? 0x5522BB5B : 0x5516A34A));
+                }
+                deltaTv.setTextSize(10.5f);
+                deltaTv.setTypeface(Typeface.DEFAULT_BOLD);
+                deltaTv.setGravity(Gravity.CENTER);
+                deltaTv.setPadding(dp(8), dp(4.5f), dp(8), dp(4.5f));
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                dlp.topMargin = dp(7);
+                scoreBox.addView(deltaTv, dlp);
+            }
 
             wb.addView(scoreBox, slp);
         }
@@ -945,6 +1000,9 @@ public class DetailActivity extends Activity {
                 String tLbl = tags[i] + (isCur ? " 当前" : (isTarget ? " 目标" : ""));
                 t1.setText(tLbl);
                 t1.setTextSize(isCur || isTarget ? 8.8f : 10f);
+                t1.setSingleLine(true);
+                t1.setEllipsize(TextUtils.TruncateAt.END);
+                t1.setGravity(Gravity.CENTER);
                 t1.setTextColor(isCur ? 0xFFFFFFFF
                         : (isTarget ? (darkStrip ? 0xFFFDE68A : 0xFF9A5B00)
                         : (hi ? UiTheme.ON_PRIMARY_CONTAINER : UiTheme.ON_SURFACE_VARIANT)));

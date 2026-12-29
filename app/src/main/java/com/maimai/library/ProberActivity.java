@@ -169,6 +169,7 @@ public class ProberActivity extends Activity {
         scopeTv.setTypeface(Typeface.DEFAULT_BOLD);
         scopeTv.setGravity(Gravity.END);
         scopeTv.setMaxLines(2);
+        scopeTv.setMaxWidth(dp(110));
         LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sclp.topMargin = dp(2);
@@ -306,10 +307,11 @@ public class ProberActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextSize(10f);
+        tv.setSingleLine(true);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setTextColor(dark ? 0xFFE4E8FF : 0xFF211E3A);
         tv.setBackground(UiTheme.round(this, dark ? 0x22FFFFFF : 0xA8FFFFFF, 7, 0));
-        tv.setPadding(dp(7), dp(2.5f), dp(7), dp(2.5f));
+        tv.setPadding(dp(6), dp(2.5f), dp(6), dp(2.5f));
         return tv;
     }
 
@@ -464,9 +466,21 @@ public class ProberActivity extends Activity {
         tabNew.setText("现行版本：" + newSum);
         String srcTag = "lxns".equals(ProberPrefs.getActiveProberSource(this)) ? "[落雪] " : "[水鱼] ";
         String scope = Model.getB15ScopeLabel();
-        statusView.setText((fromCache ? "[缓存] " : srcTag) + "总 Rating：" + (oldSum + newSum)
-                + " · 历史 " + oldList.size() + " / 现行 " + newList.size()
-                + (scope.isEmpty() ? "" : "\nB15 范围（跟随落雪）：" + scope));
+        int totalRa = oldSum + newSum;
+        if (totalRatingTv != null) {
+            totalRatingTv.setText(String.format(Locale.US, "%,d", totalRa));
+        }
+        if (b35ChipTv != null) b35ChipTv.setText("B35 " + oldSum);
+        if (b15ChipTv != null) b15ChipTv.setText("B15 " + newSum);
+        if (floorChipTv != null) {
+            List<ProberRecord> pool = (currentTab == 0) ? b35 : b15;
+            int fl = pool.isEmpty() ? 0 : pool.get(pool.size() - 1).computedRating();
+            floorChipTv.setText(fl > 0 ? ("地板 " + fl) : "地板 --");
+        }
+        if (scopeTv != null) {
+            scopeTv.setText(scope.isEmpty() ? "--" : scope);
+        }
+        statusView.setText((fromCache ? "[缓存] " : srcTag) + "历史 " + oldList.size() + " / 现行 " + newList.size());
         adapter.notifyDataSetChanged();
 
         if (unmatched && !unmatchedShown) {

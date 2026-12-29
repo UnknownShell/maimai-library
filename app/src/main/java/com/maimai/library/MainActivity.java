@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
     private LinearLayout contentRoot;
     private DynamicBgView mainBgView;
     private boolean builtInDark = false;
-    private int lastBottomInset = 0;
+    private Map<String, ProberRecord> lastWarmRef = null;
     private final Map<String, ProberRecord> userRecordMap = new HashMap<>();
     private boolean uiHidden = false;
     private long lastTitleTapMs = 0L;
@@ -150,13 +150,15 @@ public class MainActivity extends Activity {
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                 int top, bottom;
                 if (Build.VERSION.SDK_INT >= 30) {
-                    android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars());
-                    top = i.top; bottom = i.bottom;
+                    top = insets.getInsets(WindowInsets.Type.systemBars()).top;
+                    bottom = insets.getInsets(WindowInsets.Type.tappableElement()).bottom;
+                } else if (Build.VERSION.SDK_INT == 29) {
+                    top = insets.getSystemWindowInsetTop();
+                    bottom = insets.getTappableElementInsets().bottom;
                 } else {
                     top = insets.getSystemWindowInsetTop();
                     bottom = insets.getSystemWindowInsetBottom();
                 }
-                lastBottomInset = bottom;
                 root.setPadding(baseL, baseT + top, baseR, 0);
                 if (list != null) {
                     list.setPadding(0, 0, 0, dp(14) + bottom);
@@ -233,7 +235,8 @@ public class MainActivity extends Activity {
     private void refreshWarmRecordsAsync() {
         Map<String, ProberRecord> warm = ProberPrefs.getWarmRecordMap();
         if (warm != null && !warm.isEmpty()) {
-            if (warm.size() != userRecordMap.size()) {
+            if (warm != lastWarmRef) {
+                lastWarmRef = warm;
                 userRecordMap.clear();
                 userRecordMap.putAll(warm);
                 if (adapter != null) adapter.notifyDataSetChanged();
@@ -243,6 +246,7 @@ public class MainActivity extends Activity {
         ProberPrefs.loadCachedRecordMapAsync(this, new ProberPrefs.RecordMapCallback() {
             public void onReady(Map<String, ProberRecord> bestByChartKey) {
                 if (isFinishing() || isDestroyed() || bestByChartKey == null || bestByChartKey.isEmpty()) return;
+                lastWarmRef = bestByChartKey;
                 userRecordMap.clear();
                 userRecordMap.putAll(bestByChartKey);
                 if (adapter != null) adapter.notifyDataSetChanged();
@@ -892,35 +896,27 @@ public class MainActivity extends Activity {
         bgLbl.setText("动态背景模式");
         bgLbl.setTextColor(UiTheme.ON_SURFACE_VARIANT);
         bgLbl.setTextSize(12f);
-        bgRow.addView(bgLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
+        bgLbl.setPadding(0, 0, 0, dp(5));
+        bgRow.setOrientation(LinearLayout.VERTICAL);
+        bgRow.setGravity(Gravity.NO_GRAVITY);
+        bgRow.addView(bgLbl);
 
-        final String[] bgModes = {"流畅动态 (60fps)", "省电低帧 (30fps)", "静态纯背景 (零动画)"};
-        final TextView bgModeBtn = new TextView(this);
-        bgModeBtn.setText(bgModes[DynamicBgView.getBgMode(this)] + "  ▾");
-        bgModeBtn.setTextColor(UiTheme.ON_SURFACE);
-        bgModeBtn.setTextSize(12f);
-        bgModeBtn.setGravity(Gravity.CENTER);
-        bgModeBtn.setBackground(UiTheme.round(this, UiTheme.SURFACE, 12, UiTheme.OUTLINE_VARIANT));
-        bgModeBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
-        bgModeBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                showGlassList("选择背景显示模式", bgModes, DynamicBgView.getBgMode(MainActivity.this),
-                        new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface d, int idx) {
-                                DynamicBgView.setBgMode(MainActivity.this, idx);
-                                bgModeBtn.setText(bgModes[idx] + "  ▾");
-                                Toast.makeText(MainActivity.this, "已切换：" + bgModes[idx], Toast.LENGTH_SHORT).show();
-                            }
-                        });
+        final String[] bgModes = {"流畅 60fps", "省电 30fps", "静态背景"};
+        final int[] bgModeRef = {Math.max(0, Math.min(2, DynamicBgView.getBgMode(this)))};
+        LinearLayout bgSegBar = new LinearLayout(this);
+        UiTheme.buildSegmentedBar(this, bgSegBar, bgModes, bgModeRef, new UiTheme.OnSegmentSelected() {
+            public void onSelect(int idx) {
+                DynamicBgView.setBgMode(MainActivity.this, idx);
+                Toast.makeText(MainActivity.this, "已切换：" + bgModes[idx], Toast.LENGTH_SHORT).show();
             }
         });
-        bgRow.addView(bgModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f));
+        bgRow.addView(bgSegBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         utilCard.addView(bgRow, bgrlp);
 
         // Theme appearance selector (System / Light / Dark)
         LinearLayout themeRow = new LinearLayout(this);
-        themeRow.setOrientation(LinearLayout.HORIZONTAL);
-        themeRow.setGravity(Gravity.CENTER_VERTICAL);
+        themeRow.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams thrlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         thrlp.topMargin = dp(8);
@@ -929,30 +925,22 @@ public class MainActivity extends Activity {
         themeLbl.setText("主题外观模式");
         themeLbl.setTextColor(UiTheme.ON_SURFACE_VARIANT);
         themeLbl.setTextSize(12f);
-        themeRow.addView(themeLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
+        themeLbl.setPadding(0, 0, 0, dp(5));
+        themeRow.addView(themeLbl);
 
         final String[] themeModes = {"跟随系统", "浅色模式", "深色模式"};
-        final TextView themeModeBtn = new TextView(this);
-        themeModeBtn.setText(themeModes[UiTheme.getThemeMode(this)] + "  ▾");
-        themeModeBtn.setTextColor(UiTheme.ON_SURFACE);
-        themeModeBtn.setTextSize(12f);
-        themeModeBtn.setGravity(Gravity.CENTER);
-        themeModeBtn.setBackground(UiTheme.round(this, UiTheme.SURFACE, 12, UiTheme.OUTLINE_VARIANT));
-        themeModeBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
-        themeModeBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                showGlassList("选择主题外观模式", themeModes, UiTheme.getThemeMode(MainActivity.this),
-                        new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface d, int idx) {
-                                UiTheme.setThemeMode(MainActivity.this, idx);
-                                if (dlgRef[0] != null) dlgRef[0].dismiss();
-                                Toast.makeText(MainActivity.this, "已切换：" + themeModes[idx], Toast.LENGTH_SHORT).show();
-                                recreate();
-                            }
-                        });
+        final int[] themeModeRef = {Math.max(0, Math.min(2, UiTheme.getThemeMode(this)))};
+        LinearLayout themeSegBar = new LinearLayout(this);
+        UiTheme.buildSegmentedBar(this, themeSegBar, themeModes, themeModeRef, new UiTheme.OnSegmentSelected() {
+            public void onSelect(int idx) {
+                UiTheme.setThemeMode(MainActivity.this, idx);
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
+                Toast.makeText(MainActivity.this, "已切换：" + themeModes[idx], Toast.LENGTH_SHORT).show();
+                recreate();
             }
         });
-        themeRow.addView(themeModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f));
+        themeRow.addView(themeSegBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         utilCard.addView(themeRow, thrlp);
 
         // Local Backup Export / Import row
@@ -1682,7 +1670,10 @@ public class MainActivity extends Activity {
     }
 
     private static String compactScoreBadge(ProberRecord rec) {
-        String rk = rec.rate == null ? "" : rec.rate.toUpperCase(Locale.ROOT).replace("P", "+");
+        String rk = rec.rate == null ? "" : rec.rate.trim().toUpperCase(Locale.ROOT);
+        if (rk.endsWith("P")) {
+            rk = rk.substring(0, rk.length() - 1) + "+";
+        }
         if (rk.isEmpty()) {
             double a = rec.achievements;
             if (a >= 100.5) rk = "SSS+";
@@ -1692,7 +1683,13 @@ public class MainActivity extends Activity {
             else if (a >= 98.0) rk = "S+";
             else if (a >= 97.0) rk = "S";
         }
-        String fc = rec.fc == null ? "" : rec.fc.toUpperCase(Locale.ROOT).replace("P", "+");
+        String rawFc = rec.fc == null ? "" : rec.fc.trim().toLowerCase(Locale.ROOT);
+        String fc;
+        if ("app".equals(rawFc)) fc = "AP+";
+        else if ("ap".equals(rawFc)) fc = "AP";
+        else if ("fcp".equals(rawFc)) fc = "FC+";
+        else if ("fc".equals(rawFc)) fc = "FC";
+        else fc = "";
         if (!fc.isEmpty() && !rk.isEmpty()) return rk + " " + fc;
         if (!rk.isEmpty()) return rk + String.format(Locale.US, " %.1f%%", rec.achievements);
         return String.format(Locale.US, "%.1f%%", rec.achievements);
