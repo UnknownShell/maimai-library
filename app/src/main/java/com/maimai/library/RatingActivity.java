@@ -129,6 +129,7 @@ public class RatingActivity extends Activity implements
 
     @Override protected void onResume() {
         super.onResume();
+        if (shell != null && shell.recreateIfThemeChanged(this)) return;
         refreshAccountState();
         refreshProxyButton(isProxyRunning());
     }
@@ -192,13 +193,13 @@ public class RatingActivity extends Activity implements
     private CheckBox makeRootModeToggle() {
         final CheckBox cb = new CheckBox(this);
         cb.setText("Root 免 VPN 模式（双开可用）");
-        cb.setTextColor(0xFF1F2B46);
+        cb.setTextColor(UiTheme.ON_SURFACE);
         cb.setTextSize(12.5f);
         cb.setSingleLine(true);
         cb.setPadding(dp(4), dp(2), dp(4), dp(2));
         if (android.os.Build.VERSION.SDK_INT >= 21) {
             int[][] states = new int[][]{{android.R.attr.state_checked}, {}};
-            int[] colors = new int[]{UiTheme.PRIMARY, 0xFF3E4F73};
+            int[] colors = new int[]{UiTheme.PRIMARY, UiTheme.ON_SURFACE_VARIANT};
             cb.setButtonTintList(new ColorStateList(states, colors));
         }
         cb.setChecked(ProberPrefs.getUseRootProxy(this));
@@ -375,7 +376,7 @@ public class RatingActivity extends Activity implements
         proxyStatusGroup.setVisibility(View.GONE);
 
         proxySimpleText = new TextView(this);
-        proxySimpleText.setTextColor(0xFF3C4763);
+        proxySimpleText.setTextColor(UiTheme.ON_SURFACE_VARIANT);
         proxySimpleText.setTextSize(11.5f);
         proxySimpleText.setMaxLines(2);
         proxySimpleText.setGravity(Gravity.CENTER);
@@ -516,7 +517,7 @@ public class RatingActivity extends Activity implements
         chuniProxyStatusGroup.setVisibility(View.GONE);
 
         chuniProxySimpleText = new TextView(this);
-        chuniProxySimpleText.setTextColor(0xFF3C4763);
+        chuniProxySimpleText.setTextColor(UiTheme.ON_SURFACE_VARIANT);
         chuniProxySimpleText.setTextSize(11.5f);
         chuniProxySimpleText.setMaxLines(2);
         chuniProxySimpleText.setGravity(Gravity.CENTER);
@@ -688,7 +689,7 @@ public class RatingActivity extends Activity implements
         if (rows.isEmpty()) {
             TextView empty = new TextView(this);
             empty.setText("该目标 Rating 暂不可达");
-            empty.setTextColor(0xFF6B7793);
+            empty.setTextColor(UiTheme.MUTED_TEXT);
             empty.setTextSize(12.5f);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(0, dp(10), 0, dp(4));
@@ -700,7 +701,7 @@ public class RatingActivity extends Activity implements
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setPadding(dp(4), dp(7), dp(4), dp(7));
-            if (i % 2 == 1) row.setBackground(UiTheme.round(this, 0x55E0E0FF, 8, 0));
+            if (i % 2 == 1) row.setBackground(UiTheme.round(this, UiTheme.ROW_ALT, 8, 0));
 
             String[] vals = {
                     String.valueOf(r.innerLevel),
@@ -711,7 +712,7 @@ public class RatingActivity extends Activity implements
             for (int c = 0; c < vals.length; c++) {
                 TextView tv = new TextView(this);
                 tv.setText(vals[c]);
-                tv.setTextColor(0xFF23304A);
+                tv.setTextColor(UiTheme.ON_SURFACE);
                 tv.setTextSize(12.5f);
                 if (c == 0) tv.setTypeface(Typeface.DEFAULT_BOLD);
                 tv.setGravity(Gravity.CENTER);
@@ -815,7 +816,7 @@ public class RatingActivity extends Activity implements
         LinearLayout card = makeCard();
         TextView title = new TextView(this);
         title.setText("RANK 系数表");
-        title.setTextColor(0xFF232838);
+        title.setTextColor(UiTheme.ON_SURFACE);
         title.setTextSize(15f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(title);
@@ -851,11 +852,11 @@ public class RatingActivity extends Activity implements
             LinearLayout tr = new LinearLayout(this);
             tr.setOrientation(LinearLayout.HORIZONTAL);
             tr.setPadding(dp(4), dp(6), dp(4), dp(6));
-            if (r % 2 == 1) tr.setBackground(UiTheme.round(this, 0x146C72F5, 8, 0));
+            if (r % 2 == 1) tr.setBackground(UiTheme.round(this, UiTheme.ROW_ALT, 8, 0));
             for (int c = 0; c < 4; c++) {
                 TextView tv = new TextView(this);
                 tv.setText(rows[r][c]);
-                tv.setTextColor(0xFF23304A);
+                tv.setTextColor(UiTheme.ON_SURFACE);
                 tv.setTextSize(12f);
                 if (c == 0 && !rows[r][c].isEmpty()) tv.setTypeface(Typeface.DEFAULT_BOLD);
                 tv.setGravity(Gravity.CENTER);
@@ -1128,7 +1129,7 @@ public class RatingActivity extends Activity implements
         ScrollView logScroll = new ScrollView(this);
         logDialogTextView = new TextView(this);
         logDialogTextView.setText(proxyLogBuf.length() == 0 ? "暂无日志（点击「开启代理」后将在此实时显示状态）" : proxyLogBuf.toString());
-        logDialogTextView.setTextColor(0xFF23304A);
+        logDialogTextView.setTextColor(UiTheme.ON_SURFACE);
         logDialogTextView.setTextSize(12f);
         logDialogTextView.setTextIsSelectable(true);
         logDialogTextView.setMinHeight(dp(180));
@@ -1152,43 +1153,43 @@ public class RatingActivity extends Activity implements
 
         TextView targetTitle = new TextView(this);
         targetTitle.setText("上传目标查分器");
-        targetTitle.setTextColor(0xFF232838);
+        targetTitle.setTextColor(UiTheme.ON_SURFACE);
         targetTitle.setTypeface(Typeface.DEFAULT_BOLD);
         targetTitle.setTextSize(14f);
         panel.addView(targetTitle);
 
         final CheckBox cbDf = new CheckBox(this);
         cbDf.setText("上传至水鱼查分器 (Diving-Fish)");
-        cbDf.setTextColor(0xFF23304A);
+        cbDf.setTextColor(UiTheme.ON_SURFACE);
         cbDf.setChecked(ProberPrefs.getUploadToDivingFish(this));
         panel.addView(cbDf);
 
         final CheckBox cbLx = new CheckBox(this);
         cbLx.setText("上传至落雪查分器 (LXNS 个人 API)");
-        cbLx.setTextColor(0xFF23304A);
+        cbLx.setTextColor(UiTheme.ON_SURFACE);
         cbLx.setChecked(ProberPrefs.getUploadToLxns(this));
         panel.addView(cbLx);
 
         TextView lxLbl = new TextView(this);
         lxLbl.setText("落雪个人 API 密钥（X-User-Token）");
-        lxLbl.setTextColor(0xFF3C4763);
+        lxLbl.setTextColor(UiTheme.ON_SURFACE_VARIANT);
         lxLbl.setTextSize(12f);
         panel.addView(lxLbl, topMarginLp(6));
 
         final EditText lxTokEt = new EditText(this);
         lxTokEt.setHint("留空则不上传至落雪");
-        lxTokEt.setHintTextColor(0xFF6B7793);
-        lxTokEt.setTextColor(0xFF23304A);
+        lxTokEt.setHintTextColor(UiTheme.MUTED_TEXT);
+        lxTokEt.setTextColor(UiTheme.ON_SURFACE);
         lxTokEt.setTextSize(13f);
         lxTokEt.setText(ProberPrefs.getLxnsToken(this));
         lxTokEt.setSingleLine(true);
-        lxTokEt.setBackground(UiTheme.round(this, 0xF5FFFFFF, 10, 0x334B5D82));
+        lxTokEt.setBackground(UiTheme.round(this, UiTheme.FIELD_BG, 10, UiTheme.OUTLINE_VARIANT));
         lxTokEt.setPadding(dp(10), dp(8), dp(10), dp(8));
         panel.addView(lxTokEt, topMarginLp(4));
 
         TextView diffTitle = new TextView(this);
         diffTitle.setText("选择上传查分器难度");
-        diffTitle.setTextColor(0xFF232838);
+        diffTitle.setTextColor(UiTheme.ON_SURFACE);
         diffTitle.setTypeface(Typeface.DEFAULT_BOLD);
         diffTitle.setTextSize(14f);
         panel.addView(diffTitle, topMarginLp(12));
@@ -1199,7 +1200,7 @@ public class RatingActivity extends Activity implements
         for (int i = 0; i < 5; i++) {
             CheckBox cb = new CheckBox(this);
             cb.setText(diffNames[i]);
-            cb.setTextColor(0xFF23304A);
+            cb.setTextColor(UiTheme.ON_SURFACE);
             cb.setChecked(currentDiffs.contains(i));
             checks[i] = cb;
             panel.addView(cb);
@@ -1207,7 +1208,7 @@ public class RatingActivity extends Activity implements
 
         final CheckBox useDfNick = new CheckBox(this);
         useDfNick.setText("使用查分器账号昵称（Best导出）");
-        useDfNick.setTextColor(0xFF23304A);
+        useDfNick.setTextColor(UiTheme.ON_SURFACE);
         useDfNick.setChecked(ProberPrefs.getUseDivingFishNickname(this));
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1216,17 +1217,17 @@ public class RatingActivity extends Activity implements
 
         TextView nickLbl = new TextView(this);
         nickLbl.setText("全局用户昵称（Best导出时优先显示）");
-        nickLbl.setTextColor(0xFF3C4763);
+        nickLbl.setTextColor(UiTheme.ON_SURFACE_VARIANT);
         nickLbl.setTextSize(12.5f);
         panel.addView(nickLbl, topMarginLp(8));
 
         final EditText nickEt = new EditText(this);
         nickEt.setHint("留空则使用查分器昵称或用户名");
-        nickEt.setHintTextColor(0xFF6B7793);
-        nickEt.setTextColor(0xFF23304A);
+        nickEt.setHintTextColor(UiTheme.MUTED_TEXT);
+        nickEt.setTextColor(UiTheme.ON_SURFACE);
         nickEt.setText(ProberPrefs.getCustomNickname(this));
         nickEt.setSingleLine(true);
-        nickEt.setBackground(UiTheme.round(this, 0xF5FFFFFF, 10, 0x334B5D82));
+        nickEt.setBackground(UiTheme.round(this, UiTheme.FIELD_BG, 10, UiTheme.OUTLINE_VARIANT));
         nickEt.setPadding(dp(10), dp(8), dp(10), dp(8));
         panel.addView(nickEt, topMarginLp(6));
 

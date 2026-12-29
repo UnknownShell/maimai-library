@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
 
     static final int BG = 0xFF0E1119, CARD = 0xFF1A2138, LINE = 0xFF2B3554,
             TEXT = 0xFFE8ECF7, MUTED = 0xFF93A0C0, ACCENT = 0xFFFF5FA2, DIM = 0xFF68738F;
-    static final String VERSION_NAME = "1.2.2-pre.2";
+    static final String VERSION_NAME = "1.2.2-pre.3";
     private static final int REQ_BACKUP_EXPORT = 4301;
     private static final int REQ_BACKUP_IMPORT = 4302;
 
@@ -65,6 +65,8 @@ public class MainActivity extends Activity {
     private EditText levelInput;
     private int selTagId = -1, selGroup = -1;
     private LinearLayout contentRoot;
+    private DynamicBgView mainBgView;
+    private boolean builtInDark = false;
     private boolean uiHidden = false;
     private long lastTitleTapMs = 0L;
     private TextView statsView, countView, emptyView;
@@ -119,17 +121,20 @@ public class MainActivity extends Activity {
             try { w.setNavigationBarDividerColor(Color.TRANSPARENT); } catch (Throwable ignore) {}
             try { w.setNavigationBarContrastEnforced(false); } catch (Throwable ignore) {}
         }
+        boolean dark = UiTheme.isCurrentlyDark();
         if (Build.VERSION.SDK_INT >= 30) {
             w.setDecorFitsSystemWindows(false);
             try {
                 WindowInsetsController c = w.getInsetsController();
                 int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                c.setSystemBarsAppearance(light, light);
+                c.setSystemBarsAppearance(dark ? 0 : light, light);
             } catch (Throwable ignore) {}
         } else {
             int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-            if (Build.VERSION.SDK_INT >= 23) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            if (!dark) {
+                if (Build.VERSION.SDK_INT >= 23) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
             w.getDecorView().setSystemUiVisibility(flags);
         }
     }
@@ -165,6 +170,7 @@ public class MainActivity extends Activity {
 
     private void setSystemBarsHidden(boolean hide) {
         Window w = getWindow();
+        boolean dark = UiTheme.isCurrentlyDark();
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController c = w.getInsetsController();
             if (c != null) {
@@ -174,7 +180,7 @@ public class MainActivity extends Activity {
                 } else {
                     c.show(WindowInsets.Type.systemBars());
                     int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    c.setSystemBarsAppearance(light, light);
+                    c.setSystemBarsAppearance(dark ? 0 : light, light);
                 }
             }
         } else {
@@ -185,8 +191,11 @@ public class MainActivity extends Activity {
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
             } else {
                 flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                if (!dark) {
+                    if (Build.VERSION.SDK_INT >= 23) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                }
             }
             w.getDecorView().setSystemUiVisibility(flags);
         }
@@ -200,15 +209,27 @@ public class MainActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (UiTheme.isDark(this) != builtInDark) {
+            UiTheme.applyTheme(this);
+            recreate();
+            return;
+        }
+        if (mainBgView != null) mainBgView.notifyThemeChanged();
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         Model.ensureLoaded(this);
+        UiTheme.applyTheme(this);
+        builtInDark = UiTheme.isCurrentlyDark();
         setupImmersive();
 
         FrameLayout frame = new FrameLayout(this);
-        DynamicBgView bgView = new DynamicBgView(this);
-        frame.addView(bgView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        bgView.setOnClickListener(new View.OnClickListener() {
+        mainBgView = new DynamicBgView(this);
+        frame.addView(mainBgView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mainBgView.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { if (uiHidden) exitImmersive(); }
         });
 
@@ -507,7 +528,7 @@ public class MainActivity extends Activity {
 
         emptyView = new TextView(this);
         emptyView.setText("没有找到匹配的歌曲\n试试更短的关键词或别名");
-        emptyView.setTextColor(0xFF3C4763);
+        emptyView.setTextColor(UiTheme.ON_SURFACE_VARIANT);
         emptyView.setGravity(Gravity.CENTER);
         emptyView.setPadding(0, dp(60), 0, 0);
         emptyView.setVisibility(View.GONE);
@@ -825,6 +846,8 @@ public class MainActivity extends Activity {
         utilBtns.addView(clearCovBtn, ub2);
         utilCard.addView(utilBtns, ublp);
 
+        final android.app.Dialog[] dlgRef = new android.app.Dialog[1];
+
         // Background mode selector (Card inside Settings)
         LinearLayout bgRow = new LinearLayout(this);
         bgRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -861,6 +884,44 @@ public class MainActivity extends Activity {
         });
         bgRow.addView(bgModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f));
         utilCard.addView(bgRow, bgrlp);
+
+        // Theme appearance selector (System / Light / Dark)
+        LinearLayout themeRow = new LinearLayout(this);
+        themeRow.setOrientation(LinearLayout.HORIZONTAL);
+        themeRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams thrlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        thrlp.topMargin = dp(8);
+
+        TextView themeLbl = new TextView(this);
+        themeLbl.setText("主题外观模式");
+        themeLbl.setTextColor(UiTheme.ON_SURFACE_VARIANT);
+        themeLbl.setTextSize(12f);
+        themeRow.addView(themeLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
+
+        final String[] themeModes = {"跟随系统", "浅色模式", "深色模式"};
+        final TextView themeModeBtn = new TextView(this);
+        themeModeBtn.setText(themeModes[UiTheme.getThemeMode(this)] + "  ▾");
+        themeModeBtn.setTextColor(UiTheme.ON_SURFACE);
+        themeModeBtn.setTextSize(12f);
+        themeModeBtn.setGravity(Gravity.CENTER);
+        themeModeBtn.setBackground(UiTheme.round(this, UiTheme.SURFACE, 12, UiTheme.OUTLINE_VARIANT));
+        themeModeBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+        themeModeBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                showGlassList("选择主题外观模式", themeModes, UiTheme.getThemeMode(MainActivity.this),
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int idx) {
+                                UiTheme.setThemeMode(MainActivity.this, idx);
+                                if (dlgRef[0] != null) dlgRef[0].dismiss();
+                                Toast.makeText(MainActivity.this, "已切换：" + themeModes[idx], Toast.LENGTH_SHORT).show();
+                                recreate();
+                            }
+                        });
+            }
+        });
+        themeRow.addView(themeModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f));
+        utilCard.addView(themeRow, thrlp);
 
         // Local Backup Export / Import row
         LinearLayout bkRow = new LinearLayout(this);
@@ -908,8 +969,6 @@ public class MainActivity extends Activity {
         hintTv.setPadding(0, dp(8), 0, 0);
         utilCard.addView(hintTv);
         box.addView(utilCard, ulp);
-
-        final android.app.Dialog[] dlgRef = new android.app.Dialog[1];
 
         // --- Card 4: 版本更新与关于 ---
         LinearLayout aboutCard = new LinearLayout(this);
@@ -982,8 +1041,14 @@ public class MainActivity extends Activity {
                         uiHandler.post(new Runnable() {
                             public void run() {
                                 if (!isFinishing()) {
+                                    UiTheme.applyTheme(MainActivity.this);
                                     refreshLibraryStatsAndList();
                                     Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show();
+                                    if (UiTheme.isCurrentlyDark() != builtInDark) {
+                                        recreate();
+                                    } else if (mainBgView != null) {
+                                        mainBgView.notifyThemeChanged();
+                                    }
                                 }
                             }
                         });
@@ -1216,7 +1281,7 @@ public class MainActivity extends Activity {
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(UiTheme.round(this, UiTheme.DIALOG_SURFACE, 28, 0xD0FFFFFF));
+        panel.setBackground(UiTheme.round(this, UiTheme.DIALOG_SURFACE, 28, UiTheme.DIALOG_BORDER));
         panel.setElevation(dp(6));
         panel.setPadding(dp(20), dp(18), dp(20), dp(14));
 
@@ -1228,7 +1293,7 @@ public class MainActivity extends Activity {
         panel.addView(title);
 
         View sep0 = new View(this);
-        sep0.setBackgroundColor(0x1C1C1B22);
+        sep0.setBackgroundColor(UiTheme.DIVIDER);
         LinearLayout.LayoutParams s0lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
         s0lp.topMargin = dp(10);
         panel.addView(sep0, s0lp);
@@ -1251,7 +1316,7 @@ public class MainActivity extends Activity {
             listCol.addView(row);
             if (i != items.length - 1) {
                 View dv = new View(this);
-                dv.setBackgroundColor(0x14000000);
+                dv.setBackgroundColor(UiTheme.DIVIDER);
                 listCol.addView(dv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
             }
         }

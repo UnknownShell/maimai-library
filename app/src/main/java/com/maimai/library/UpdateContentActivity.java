@@ -148,6 +148,11 @@ public class UpdateContentActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (shell != null) shell.recreateIfThemeChanged(this);
+    }
+
     @Override protected void onDestroy() {
         MAIN.removeCallbacks(debouncedRender);
         super.onDestroy();
@@ -628,7 +633,7 @@ public class UpdateContentActivity extends Activity {
                 h = new EntryHolder();
                 h.cover = new ImageView(UpdateContentActivity.this);
                 h.cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                h.cover.setBackground(UiTheme.round(UpdateContentActivity.this, 0xFFE3E8F4, 10, 0));
+                h.cover.setBackground(UiTheme.round(UpdateContentActivity.this, UiTheme.SURFACE_HIGH, 10, 0));
                 topRow.addView(h.cover, new LinearLayout.LayoutParams(dp(58), dp(58)));
 
                 LinearLayout meta = new LinearLayout(UpdateContentActivity.this);
@@ -675,7 +680,9 @@ public class UpdateContentActivity extends Activity {
             h.artistTv.setText(e.artist + (e.bpm > 0 ? "  ·  BPM " + e.bpm : ""));
             h.metaTv.setText("ID " + e.songId + "  ·  " + e.genre + "  ·  " + e.versionName
                     + (e.isChartAddition ? "  [" + e.addBadge + "]" : ""));
-            h.metaTv.setTextColor(e.isChartAddition ? 0xFFB83B5E : UiTheme.PRIMARY);
+            h.metaTv.setTextColor(e.isChartAddition
+                    ? (UiTheme.isCurrentlyDark() ? 0xFFF472B6 : 0xFFB83B5E)
+                    : UiTheme.PRIMARY);
             h.metaTv.setTypeface(e.isChartAddition ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
 
             loadLxnsCover(e.songId, e.charts, e.title, h.cover);

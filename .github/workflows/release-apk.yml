@@ -103,6 +103,8 @@ jobs:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+          ANDROID_PRE_KEYSTORE_BASE64: ${{ secrets.ANDROID_PRE_KEYSTORE_BASE64 }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
         run: |
           set -euo pipefail
           BT_DIR="$ANDROID_SDK/build-tools/35.0.0"
@@ -146,7 +148,7 @@ jobs:
           python3 pack_apk.py "$BUILD/base.apk" "$BUILD/dex/classes.dex" "$BUILD/unsigned.apk"
           "$BT_DIR/zipalign" -f -p 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"
 
-          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && { [ "${IS_PRERELEASE:-false}" != "true" ] || [ -z "${ANDROID_PRE_KEYSTORE_BASE64:-}" ]; }; then
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > release.keystore
             KS_FILE="release.keystore"
             KS_PASS="${ANDROID_KEYSTORE_PASS:-android}"
@@ -161,6 +163,13 @@ jobs:
             fi
             KEY_PASS="${ANDROID_KEY_PASS:-$KS_PASS}"
             KS_SOURCE="GitHub Secret (ANDROID_KEYSTORE_BASE64)"
+          elif [ -n "${ANDROID_PRE_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$ANDROID_PRE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > pre-debug.keystore
+            KS_FILE="pre-debug.keystore"
+            KS_PASS="android"
+            KEY_ALIAS="androiddebugkey"
+            KEY_PASS="android"
+            KS_SOURCE="GitHub Secret (ANDROID_PRE_KEYSTORE_BASE64)"
           else
             KS_FILE="debug.keystore"
             KS_PASS="android"
@@ -169,7 +178,7 @@ jobs:
             keytool -genkeypair -v -keystore "$KS_FILE" -storepass "$KS_PASS" -keypass "$KEY_PASS" \
               -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-            KS_SOURCE="Ephemeral debug.keystore (no ANDROID_KEYSTORE_BASE64 secret configured)"
+            KS_SOURCE="Ephemeral debug.keystore (no ANDROID_KEYSTORE_BASE64/ANDROID_PRE_KEYSTORE_BASE64 secret configured)"
           fi
 
           FINAL_APK="$OUT/maimai-library-${TAG}.apk"

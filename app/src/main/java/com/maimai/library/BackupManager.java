@@ -131,6 +131,7 @@ public class BackupManager {
         }
 
         DynamicBgView.setBgMode(app, app.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE).getInt("bg_mode", 0));
+        UiTheme.applyTheme(app);
         Model.reload(app);
         return "恢复完成：" + restoredFiles + " 份缓存文件 / " + restoredPrefs + " 项配置";
     }

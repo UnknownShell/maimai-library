@@ -3,6 +3,8 @@ package com.maimai.library;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -22,25 +24,129 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Material Design 3 Tonal Palette + component builders over DynamicBgView. */
+/** Material Design 3 Tonal Palette (Light + Night Aurora Dark) + component builders over DynamicBgView. */
 public class UiTheme {
 
-    // MD3 Seed (#555CCC) Tonal Tokens
-    public static final int PRIMARY = 0xFF555CCC;
-    public static final int ON_PRIMARY = 0xFFFFFFFF;
-    public static final int PRIMARY_CONTAINER = 0xF0E0E0FF;
-    public static final int ON_PRIMARY_CONTAINER = 0xFF151866;
-    public static final int SECONDARY_CONTAINER = 0xEEE5E0F7;
-    public static final int ON_SECONDARY_CONTAINER = 0xFF211E3A;
-    public static final int TERTIARY_CONTAINER = 0xF2FFD8EA;
-    public static final int ON_TERTIARY_CONTAINER = 0xFF3E0E27;
-    public static final int SURFACE = 0xECFAF8FF;
-    public static final int SURFACE_HIGH = 0xF5F2EFFC;
-    public static final int DIALOG_SURFACE = 0xFAEEEBF9;
-    public static final int OUTLINE = 0x8C79768A;
-    public static final int OUTLINE_VARIANT = 0xBFC7C4D8;
-    public static final int ON_SURFACE = 0xFF1C1B22;
-    public static final int ON_SURFACE_VARIANT = 0xFF494554;
+    public static final int THEME_SYSTEM = 0;
+    public static final int THEME_LIGHT = 1;
+    public static final int THEME_DARK = 2;
+
+    private static int cachedThemeMode = -1;
+    private static boolean currentDark = false;
+
+    // MD3 Seed (#555CCC) Tonal Tokens (dynamically updated by applyTheme)
+    public static int PRIMARY = 0xFF555CCC;
+    public static int PRIMARY_BTN = 0xFF555CCC;
+    public static int ON_PRIMARY = 0xFFFFFFFF;
+    public static int PRIMARY_CONTAINER = 0xF0E0E0FF;
+    public static int ON_PRIMARY_CONTAINER = 0xFF151866;
+    public static int SECONDARY_CONTAINER = 0xEEE5E0F7;
+    public static int ON_SECONDARY_CONTAINER = 0xFF211E3A;
+    public static int TERTIARY_CONTAINER = 0xF2FFD8EA;
+    public static int ON_TERTIARY_CONTAINER = 0xFF3E0E27;
+    public static int SURFACE = 0xECFAF8FF;
+    public static int SURFACE_HIGH = 0xF5F2EFFC;
+    public static int DIALOG_SURFACE = 0xFAEEEBF9;
+    public static int OUTLINE = 0x8C79768A;
+    public static int OUTLINE_VARIANT = 0xBFC7C4D8;
+    public static int ON_SURFACE = 0xFF1C1B22;
+    public static int ON_SURFACE_VARIANT = 0xFF494554;
+    public static int MUTED_TEXT = 0xFF5A6784;
+    public static int DIVIDER = 0x1C1C1B22;
+    public static int FIELD_BG = 0xF5FFFFFF;
+    public static int DIALOG_BORDER = 0xD0FFFFFF;
+    public static int ROW_ALT = 0x55E0E0FF;
+    public static int SHADOW_COLOR = 0x28191637;
+
+    public static int getThemeMode(Context c) {
+        if (cachedThemeMode < 0 && c != null) {
+            SharedPreferences sp = c.getApplicationContext().getSharedPreferences("ui_prefs", Context.MODE_PRIVATE);
+            cachedThemeMode = sp.getInt("theme_mode", THEME_SYSTEM);
+        }
+        return cachedThemeMode < 0 ? THEME_SYSTEM : cachedThemeMode;
+    }
+
+    public static void setThemeMode(Context c, int mode) {
+        int clamped = Math.max(THEME_SYSTEM, Math.min(THEME_DARK, mode));
+        cachedThemeMode = clamped;
+        if (c != null) {
+            c.getApplicationContext().getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
+                    .edit().putInt("theme_mode", clamped).apply();
+            applyTheme(c);
+            DynamicBgView.notifyThemeChanged();
+        }
+    }
+
+    public static String themeModeLabel(int mode) {
+        if (mode == THEME_LIGHT) return "浅色模式 (白昼彩虹)";
+        if (mode == THEME_DARK) return "深色模式 (夜空极光)";
+        return "跟随系统";
+    }
+
+    public static boolean isDark(Context c) {
+        int m = getThemeMode(c);
+        if (m == THEME_LIGHT) return false;
+        if (m == THEME_DARK) return true;
+        if (c == null) return false;
+        int nightMask = c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return nightMask == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    public static synchronized void applyTheme(Context c) {
+        boolean dark = isDark(c);
+        currentDark = dark;
+        if (dark) {
+            PRIMARY = 0xFF9AA3FF;
+            PRIMARY_BTN = 0xFF636DF2;
+            ON_PRIMARY = 0xFFFFFFFF;
+            PRIMARY_CONTAINER = 0xDC2A3268;
+            ON_PRIMARY_CONTAINER = 0xFFE4E8FF;
+            SECONDARY_CONTAINER = 0xDC252B52;
+            ON_SECONDARY_CONTAINER = 0xFFE4E7FF;
+            TERTIARY_CONTAINER = 0xDC4C2242;
+            ON_TERTIARY_CONTAINER = 0xFFFFD8EC;
+            SURFACE = 0xCC161A32;
+            SURFACE_HIGH = 0xDE22284A;
+            DIALOG_SURFACE = 0xF4181D38;
+            OUTLINE = 0x8C7E88C8;
+            OUTLINE_VARIANT = 0x668C96D8;
+            ON_SURFACE = 0xFFF2F4FF;
+            ON_SURFACE_VARIANT = 0xFFB4BCDE;
+            MUTED_TEXT = 0xFF9BA5CA;
+            DIVIDER = 0x24FFFFFF;
+            FIELD_BG = 0xE622284A;
+            DIALOG_BORDER = 0x4894A0E8;
+            ROW_ALT = 0x336F77F4;
+            SHADOW_COLOR = 0x55000012;
+        } else {
+            PRIMARY = 0xFF555CCC;
+            PRIMARY_BTN = 0xFF555CCC;
+            ON_PRIMARY = 0xFFFFFFFF;
+            PRIMARY_CONTAINER = 0xF0E0E0FF;
+            ON_PRIMARY_CONTAINER = 0xFF151866;
+            SECONDARY_CONTAINER = 0xEEE5E0F7;
+            ON_SECONDARY_CONTAINER = 0xFF211E3A;
+            TERTIARY_CONTAINER = 0xF2FFD8EA;
+            ON_TERTIARY_CONTAINER = 0xFF3E0E27;
+            SURFACE = 0xECFAF8FF;
+            SURFACE_HIGH = 0xF5F2EFFC;
+            DIALOG_SURFACE = 0xFAEEEBF9;
+            OUTLINE = 0x8C79768A;
+            OUTLINE_VARIANT = 0xBFC7C4D8;
+            ON_SURFACE = 0xFF1C1B22;
+            ON_SURFACE_VARIANT = 0xFF494554;
+            MUTED_TEXT = 0xFF5A6784;
+            DIVIDER = 0x1C1C1B22;
+            FIELD_BG = 0xF5FFFFFF;
+            DIALOG_BORDER = 0xD0FFFFFF;
+            ROW_ALT = 0x55E0E0FF;
+            SHADOW_COLOR = 0x28191637;
+        }
+    }
+
+    public static boolean isCurrentlyDark() {
+        return currentDark;
+    }
 
     public static int dp(Context c, float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());
@@ -66,7 +172,7 @@ public class UiTheme {
 
     /** MD3 Filled Button background. */
     public static GradientDrawable primaryBtnBg(Context c, int radius) {
-        return round(c, PRIMARY, radius, 0);
+        return round(c, PRIMARY_BTN, radius, 0);
     }
 
     /** MD3 Filled Tonal Button background. */
@@ -88,10 +194,12 @@ public class UiTheme {
 
     /** MD3 Outlined input box. */
     public static GradientDrawable outlinedFieldBg(Context c) {
-        return round(c, 0xF5FFFFFF, 12, OUTLINE);
+        return round(c, FIELD_BG, 12, OUTLINE);
     }
 
     public static void setupImmersive(Activity act) {
+        applyTheme(act);
+        boolean dark = isDark(act);
         Window w = act.getWindow();
         w.setStatusBarColor(Color.TRANSPARENT);
         w.setNavigationBarColor(Color.TRANSPARENT);
@@ -104,17 +212,20 @@ public class UiTheme {
             try {
                 WindowInsetsController c = w.getInsetsController();
                 int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                c.setSystemBarsAppearance(light, light);
+                c.setSystemBarsAppearance(dark ? 0 : light, light);
             } catch (Throwable ignore) {}
         } else {
             int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-            if (Build.VERSION.SDK_INT >= 23) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            if (!dark) {
+                if (Build.VERSION.SDK_INT >= 23) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
             w.getDecorView().setSystemUiVisibility(flags);
         }
     }
 
     public static void setSystemBarsHidden(Activity act, boolean hide) {
+        boolean dark = isDark(act);
         Window w = act.getWindow();
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController c = w.getInsetsController();
@@ -125,7 +236,7 @@ public class UiTheme {
                 } else {
                     c.show(WindowInsets.Type.systemBars());
                     int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    c.setSystemBarsAppearance(light, light);
+                    c.setSystemBarsAppearance(dark ? 0 : light, light);
                 }
             }
         } else {
@@ -136,8 +247,11 @@ public class UiTheme {
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
             } else {
                 flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                if (!dark) {
+                    if (Build.VERSION.SDK_INT >= 23) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                }
             }
             w.getDecorView().setSystemUiVisibility(flags);
         }
@@ -148,10 +262,12 @@ public class UiTheme {
         public final FrameLayout frame;
         public final LinearLayout root;
         public final LinearLayout headerRow;
+        public final boolean builtInDark;
         public boolean uiHidden = false;
 
         public PageShell(final Activity act, String titleText, String subText) {
             setupImmersive(act);
+            builtInDark = isDark(act);
             frame = new FrameLayout(act);
             DynamicBgView bg = new DynamicBgView(act);
             frame.addView(bg, new FrameLayout.LayoutParams(
@@ -226,6 +342,15 @@ public class UiTheme {
             });
         }
 
+        public boolean recreateIfThemeChanged(Activity act) {
+            if (act != null && builtInDark != isDark(act)) {
+                applyTheme(act);
+                act.recreate();
+                return true;
+            }
+            return false;
+        }
+
         public void exitImmersive(Activity act) {
             uiHidden = false;
             root.setVisibility(View.VISIBLE);
@@ -285,7 +410,7 @@ public class UiTheme {
         et.setBackground(null);
         et.setPadding(0, dp(c, 2), 0, dp(c, 2));
         et.setTextColor(ON_SURFACE);
-        et.setHintTextColor(0xFF79768A);
+        et.setHintTextColor(MUTED_TEXT);
         box.addView(et);
         return box;
     }
@@ -299,7 +424,7 @@ public class UiTheme {
 
         LinearLayout panel = new LinearLayout(act);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(round(act, DIALOG_SURFACE, 28, 0xD0FFFFFF));
+        panel.setBackground(round(act, DIALOG_SURFACE, 28, DIALOG_BORDER));
         panel.setElevation(dp(act, 6));
         panel.setPadding(dp(act, 20), dp(act, 18), dp(act, 20), dp(act, 16));
 
@@ -311,7 +436,7 @@ public class UiTheme {
         panel.addView(title);
 
         View sep = new View(act);
-        sep.setBackgroundColor(0x1C1C1B22);
+        sep.setBackgroundColor(DIVIDER);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 1));
         slp.topMargin = dp(act, 10);
@@ -367,7 +492,7 @@ public class UiTheme {
             WindowManager.LayoutParams lp = win.getAttributes();
             lp.width = (int) (act.getResources().getDisplayMetrics().widthPixels * 0.86);
             lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            lp.dimAmount = 0.42f;
+            lp.dimAmount = isDark(act) ? 0.62f : 0.42f;
             win.setAttributes(lp);
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         }
@@ -399,7 +524,6 @@ public class UiTheme {
 
         final TextView[] btns = new TextView[labels.length];
         for (int i = 0; i < labels.length; i++) {
-            final int idx = i;
             TextView tv = new TextView(c);
             tv.setGravity(Gravity.CENTER);
             tv.setTextSize(12f);

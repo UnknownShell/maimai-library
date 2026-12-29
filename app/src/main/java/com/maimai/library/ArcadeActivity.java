@@ -127,6 +127,11 @@ public class ArcadeActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (shell != null) shell.recreateIfThemeChanged(this);
+    }
+
     @Override protected void onDestroy() {
         stopPendingLocation();
         super.onDestroy();
@@ -475,7 +480,7 @@ public class ArcadeActivity extends Activity {
             listCol.addView(row);
             if (i != allGameTitles.size() - 1) {
                 View sep = new View(this);
-                sep.setBackgroundColor(0x14000000);
+                sep.setBackgroundColor(UiTheme.DIVIDER);
                 listCol.addView(sep, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
             }
         }

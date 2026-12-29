@@ -117,6 +117,11 @@ public class VersionCheckActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (shell != null) shell.recreateIfThemeChanged(this);
+    }
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Model.ensureLoaded(this);
@@ -251,7 +256,7 @@ public class VersionCheckActivity extends Activity {
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(UiTheme.round(this, UiTheme.DIALOG_SURFACE, 28, 0xD0FFFFFF));
+        panel.setBackground(UiTheme.round(this, UiTheme.DIALOG_SURFACE, 28, UiTheme.DIALOG_BORDER));
         panel.setElevation(dp(6));
         panel.setPadding(dp(20), dp(18), dp(20), dp(16));
 
@@ -263,7 +268,7 @@ public class VersionCheckActivity extends Activity {
         panel.addView(title);
 
         View sep0 = new View(this);
-        sep0.setBackgroundColor(0x1C1C1B22);
+        sep0.setBackgroundColor(UiTheme.DIVIDER);
         LinearLayout.LayoutParams s0lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
         s0lp.topMargin = dp(10);
         s0lp.bottomMargin = dp(6);
@@ -312,7 +317,7 @@ public class VersionCheckActivity extends Activity {
 
             if (i != VERSIONS.length - 1) {
                 View dv = new View(this);
-                dv.setBackgroundColor(0x10000000);
+                dv.setBackgroundColor(UiTheme.DIVIDER);
                 listCol.addView(dv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
             }
         }
@@ -344,11 +349,11 @@ public class VersionCheckActivity extends Activity {
         col.setGravity(Gravity.CENTER);
         TextView lbl = new TextView(this);
         lbl.setText(label);
-        lbl.setTextColor(0xFF5A6784);
+        lbl.setTextColor(UiTheme.MUTED_TEXT);
         lbl.setTextSize(10.5f);
         TextView val = new TextView(this);
         val.setText("0/0");
-        val.setTextColor(0xFF232838);
+        val.setTextColor(UiTheme.ON_SURFACE);
         val.setTextSize(13f);
         val.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(lbl);
@@ -509,7 +514,7 @@ public class VersionCheckActivity extends Activity {
                     tv = (TextView) convertView;
                 } else {
                     tv = new TextView(VersionCheckActivity.this);
-                    tv.setTextColor(0xFF232838);
+                    tv.setTextColor(UiTheme.ON_SURFACE);
                     tv.setTextSize(14f);
                     tv.setTypeface(Typeface.DEFAULT_BOLD);
                     tv.setPadding(dp(4), dp(10), dp(4), dp(6));

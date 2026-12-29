@@ -19,15 +19,19 @@ public class HideButton extends View {
         super(c);
         dens = c.getResources().getDisplayMetrics().density;
         setClickable(true);
-        fill.setColor(0xF5F2EFFC);          // MD3 Surface Container High
         border.setStyle(Paint.Style.STROKE);
         border.setStrokeWidth(dp(1f));
-        border.setColor(0xBFC7C4D8);        // MD3 Outline Variant
-        shadow.setColor(0x28191637);
         icon.setStyle(Paint.Style.STROKE);
         icon.setStrokeWidth(dp(2.0f));
         icon.setStrokeCap(Paint.Cap.ROUND);
-        icon.setColor(0xFF494554);          // MD3 On Surface Variant
+        syncThemeColors();
+    }
+
+    private void syncThemeColors() {
+        fill.setColor(UiTheme.SURFACE_HIGH);
+        border.setColor(UiTheme.OUTLINE_VARIANT);
+        shadow.setColor(UiTheme.SHADOW_COLOR);
+        icon.setColor(UiTheme.ON_SURFACE_VARIANT);
     }
 
     private float dp(float v) { return v * dens; }
@@ -45,6 +49,7 @@ public class HideButton extends View {
     }
 
     @Override protected void onDraw(Canvas c) {
+        syncThemeColors();
         float w = getWidth(), h = getHeight();
         float cx = w / 2f, cy = h / 2f;
         float r = Math.min(w, h) / 2f - dp(1.5f);

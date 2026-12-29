@@ -30,8 +30,8 @@ public class FinaleToDxActivity extends Activity {
     private EditText numCell(String hint) {
         EditText et = new EditText(this);
         et.setHint(hint);
-        et.setHintTextColor(0xFF8490AD);
-        et.setTextColor(0xFF23304A);
+        et.setHintTextColor(UiTheme.MUTED_TEXT);
+        et.setTextColor(UiTheme.ON_SURFACE);
         et.setTextSize(13f);
         et.setGravity(Gravity.CENTER);
         et.setSingleLine(true);
@@ -82,6 +82,11 @@ public class FinaleToDxActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (shell != null) shell.recreateIfThemeChanged(this);
+    }
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         shell = new UiTheme.PageShell(this, "DX分数转换", "FiNALE 旧框成绩 → DX 达成率");
@@ -128,7 +133,7 @@ public class FinaleToDxActivity extends Activity {
 
         TextView brkLbl = new TextView(this);
         brkLbl.setText("BREAK SCORE（绝赞全黄/全P时填写，留空则算区间）");
-        brkLbl.setTextColor(0xFF3C4763);
+        brkLbl.setTextColor(UiTheme.ON_SURFACE_VARIANT);
         brkLbl.setTextSize(11.5f);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

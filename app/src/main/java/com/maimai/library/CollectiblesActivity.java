@@ -91,6 +91,11 @@ public class CollectiblesActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (shell != null) shell.recreateIfThemeChanged(this);
+    }
+
     @Override protected void onDestroy() {
         prefetchCancel = true;
         super.onDestroy();

@@ -26,6 +26,11 @@ public class AboutActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (shell != null) shell.recreateIfThemeChanged(this);
+    }
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         shell = new UiTheme.PageShell(this, "关于", "maimai library · 开源致谢与版本信息");
@@ -206,7 +211,7 @@ public class AboutActivity extends Activity {
     private void addLinkRow(LinearLayout parent, boolean divider, final String name, String desc, final String url) {
         if (divider) {
             View sep = new View(this);
-            sep.setBackgroundColor(0x1C1C1B22);
+            sep.setBackgroundColor(UiTheme.DIVIDER);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
             slp.topMargin = dp(4);
             slp.bottomMargin = dp(4);

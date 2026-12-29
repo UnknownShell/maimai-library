@@ -74,6 +74,11 @@ public class DetailActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (shell != null) shell.recreateIfThemeChanged(this);
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         Model.ensureLoaded(this);
@@ -222,7 +227,7 @@ public class DetailActivity extends Activity {
 
     private View buildHeroCard(final Model.Song s) {
         FrameLayout heroFrame = new FrameLayout(this);
-        heroFrame.setBackground(round(UiTheme.SURFACE, 22, 0xD8FFFFFF));
+        heroFrame.setBackground(round(UiTheme.SURFACE, 22, UiTheme.DIALOG_BORDER));
         heroFrame.setElevation(dp(3));
         if (Build.VERSION.SDK_INT >= 21) {
             heroFrame.setClipToOutline(true);
@@ -238,7 +243,9 @@ public class DetailActivity extends Activity {
         View veil = new View(this);
         GradientDrawable veilGrad = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0xC8FAF8FF, 0xB8F4F1FC, 0xD2FAF8FF});
+                UiTheme.isCurrentlyDark()
+                        ? new int[]{0xBA141830, 0xAC181D3A, 0xC6161A32}
+                        : new int[]{0xC8FAF8FF, 0xB8F4F1FC, 0xD2FAF8FF});
         veil.setBackground(veilGrad);
         heroFrame.addView(veil, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -249,7 +256,7 @@ public class DetailActivity extends Activity {
         hero.setPadding(dp(14), dp(14), dp(14), dp(14));
 
         FrameLayout coverBox = new FrameLayout(this);
-        coverBox.setBackground(round(MainActivity.coverColor(s.title), 16, 0xD8FFFFFF));
+        coverBox.setBackground(round(MainActivity.coverColor(s.title), 16, UiTheme.DIALOG_BORDER));
         coverBox.setElevation(dp(4));
         if (Build.VERSION.SDK_INT >= 21) {
             coverBox.setClipToOutline(true);
@@ -347,13 +354,6 @@ public class DetailActivity extends Activity {
         }
         if (s.isNew) metaChips.addView(makeHeroChip("NEW", true));
         if (s.isLocked) metaChips.addView(makeHeroChip("🔒 未解禁", false));
-        if (s.id != null && !s.id.isEmpty()) {
-            TextView dxIdChip = makeHeroChip("曲库ID", false);
-            dxIdChip.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { copyText("曲库 ID", s.id); }
-            });
-            metaChips.addView(dxIdChip);
-        }
 
         hcol.addView(metaChips, mlp);
         heroFrame.addView(hero, new FrameLayout.LayoutParams(
@@ -395,7 +395,7 @@ public class DetailActivity extends Activity {
         t.setTextColor(tonal ? UiTheme.ON_SECONDARY_CONTAINER : UiTheme.ON_SURFACE_VARIANT);
         t.setBackground(tonal
                 ? round(UiTheme.SECONDARY_CONTAINER, 9, 0)
-                : round(0xB8FFFFFF, 9, UiTheme.OUTLINE_VARIANT));
+                : round(UiTheme.isCurrentlyDark() ? 0x26FFFFFF : 0xB8FFFFFF, 9, UiTheme.OUTLINE_VARIANT));
         t.setPadding(dp(8), dp(3), dp(8), dp(3));
         return t;
     }
@@ -520,30 +520,36 @@ public class DetailActivity extends Activity {
                 tab.setBackground(bg);
                 tab.setElevation(dp(4));
             } else {
-                tab.setBackground(round(0xDBFAF8FF, 14, UiTheme.OUTLINE_VARIANT));
+                tab.setBackground(round(UiTheme.SURFACE, 14, UiTheme.OUTLINE_VARIANT));
             }
+
+            int inactiveCol = tabInactiveTextColor(sh, dIdx);
 
             TextView nameTv = new TextView(this);
             nameTv.setText(shortDiffTabLabel(sh.diff));
+            nameTv.setGravity(Gravity.CENTER);
             nameTv.setTextSize(9.5f);
             nameTv.setTypeface(Typeface.DEFAULT_BOLD);
             nameTv.setSingleLine(true);
-            nameTv.setTextColor(active ? (isLightDiffColor(accentColor) ? 0xFF1C1B22 : 0xFFFFFFFF) : darkenColor(accentColor, 0.84f));
+            nameTv.setTextColor(active ? (isLightDiffColor(accentColor) ? 0xFF1C1B22 : 0xFFFFFFFF) : inactiveCol);
             tab.addView(nameTv);
 
             TextView lvTv = new TextView(this);
             String lvTxt = (sh.level == null || sh.level.isEmpty()) ? "-" : ("Lv " + sh.level);
             lvTv.setText(lvTxt);
+            lvTv.setGravity(Gravity.CENTER);
             lvTv.setTextSize(13.5f);
             lvTv.setTypeface(Typeface.DEFAULT_BOLD);
             lvTv.setSingleLine(true);
-            lvTv.setTextColor(active ? (isLightDiffColor(accentColor) ? 0xFF1C1B22 : 0xFFFFFFFF) : darkenColor(accentColor, 0.82f));
+            lvTv.setTextColor(active ? (isLightDiffColor(accentColor) ? 0xFF1C1B22 : 0xFFFFFFFF) : inactiveCol);
             tab.addView(lvTv);
 
             TextView dsTv = new TextView(this);
             boolean hasScore = (sh.id > 0 && dIdx >= 0 && userRecordMap.containsKey(sh.id + ":" + dIdx));
-            String dsTxt = (sh.hasInternal && sh.internal > 0) ? fmt(sh.internal) : "—";
+            String dsTxt = (sh.hasInternal && sh.internal > 0)
+                    ? String.format(Locale.US, "%.1f", sh.internal) : "—";
             dsTv.setText(hasScore ? (dsTxt + " ★") : dsTxt);
+            dsTv.setGravity(Gravity.CENTER);
             dsTv.setTextSize(9.5f);
             dsTv.setSingleLine(true);
             dsTv.setTextColor(active
@@ -587,7 +593,7 @@ public class DetailActivity extends Activity {
         // Main Workbench Card
         LinearLayout wb = new LinearLayout(this);
         wb.setOrientation(LinearLayout.VERTICAL);
-        wb.setBackground(round(0xF2FAF8FF, 22, UiTheme.OUTLINE_VARIANT));
+        wb.setBackground(round(UiTheme.SURFACE, 22, UiTheme.OUTLINE_VARIANT));
         wb.setElevation(dp(2));
         wb.setPadding(dp(14), dp(13), dp(14), dp(14));
 
@@ -679,7 +685,9 @@ public class DetailActivity extends Activity {
             scoreBox.setGravity(Gravity.CENTER_VERTICAL);
             GradientDrawable sbg = new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
-                    new int[]{0xEBE0E0FF, 0xEBF5E8FF});
+                    UiTheme.isCurrentlyDark()
+                            ? new int[]{0x55555CCC, 0x449E45E2}
+                            : new int[]{0xEBE0E0FF, 0xEBF5E8FF});
             sbg.setCornerRadius(dp(14));
             scoreBox.setBackground(sbg);
             scoreBox.setPadding(dp(11), dp(8), dp(11), dp(8));
@@ -698,25 +706,31 @@ public class DetailActivity extends Activity {
             }
 
             if (myRec.fc != null && !myRec.fc.isEmpty()) {
-                Bitmap fcBmp = Covers.loadAssetCached(this, myRec.getFcAsset());
-                if (fcBmp != null) {
-                    ImageView fcIv = new ImageView(this);
-                    fcIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    fcIv.setImageBitmap(fcBmp);
-                    LinearLayout.LayoutParams fclp = new LinearLayout.LayoutParams(dp(22), dp(22));
-                    fclp.rightMargin = dp(4);
-                    scoreBox.addView(fcIv, fclp);
+                String fcAsset = myRec.getFcAsset();
+                if (fcAsset != null && !fcAsset.endsWith("_stub.png")) {
+                    Bitmap fcBmp = Covers.loadAssetCached(this, fcAsset);
+                    if (fcBmp != null) {
+                        ImageView fcIv = new ImageView(this);
+                        fcIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                        fcIv.setImageBitmap(fcBmp);
+                        LinearLayout.LayoutParams fclp = new LinearLayout.LayoutParams(dp(22), dp(22));
+                        fclp.rightMargin = dp(4);
+                        scoreBox.addView(fcIv, fclp);
+                    }
                 }
             }
             if (myRec.fs != null && !myRec.fs.isEmpty()) {
-                Bitmap fsBmp = Covers.loadAssetCached(this, myRec.getFsAsset());
-                if (fsBmp != null) {
-                    ImageView fsIv = new ImageView(this);
-                    fsIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    fsIv.setImageBitmap(fsBmp);
-                    LinearLayout.LayoutParams fslp = new LinearLayout.LayoutParams(dp(22), dp(22));
-                    fslp.rightMargin = dp(6);
-                    scoreBox.addView(fsIv, fslp);
+                String fsAsset = myRec.getFsAsset();
+                if (fsAsset != null && !fsAsset.endsWith("_stub.png")) {
+                    Bitmap fsBmp = Covers.loadAssetCached(this, fsAsset);
+                    if (fsBmp != null) {
+                        ImageView fsIv = new ImageView(this);
+                        fsIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                        fsIv.setImageBitmap(fsBmp);
+                        LinearLayout.LayoutParams fslp = new LinearLayout.LayoutParams(dp(22), dp(22));
+                        fslp.rightMargin = dp(6);
+                        scoreBox.addView(fsIv, fslp);
+                    }
                 }
             }
 
@@ -735,7 +749,7 @@ public class DetailActivity extends Activity {
             if (rankBmp == null && !rLbl.isEmpty()) sSub.append(" · ").append(rLbl);
             if (myRec.dxScore > 0) sSub.append(" · DX ").append(myRec.dxScore);
             subTv.setText(sSub.toString());
-            subTv.setTextColor(0xFF3D417A);
+            subTv.setTextColor(UiTheme.isCurrentlyDark() ? 0xFFD4DAFA : 0xFF3D417A);
             subTv.setTextSize(10.5f);
             midScore.addView(subTv);
             scoreBox.addView(midScore, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -842,7 +856,7 @@ public class DetailActivity extends Activity {
                 t.setTextSize(10.5f);
                 t.setTypeface(Typeface.DEFAULT_BOLD);
                 t.setPadding(dp(8), dp(2), dp(8), dp(2));
-                t.setBackground(round(0xFFFFFFFF, 8, parseColor(tg.color)));
+                t.setBackground(round(UiTheme.isCurrentlyDark() ? 0x1AFFFFFF : 0xFFFFFFFF, 8, parseColor(tg.color)));
                 tags.addView(t);
             }
             wb.addView(tags, tglp);
@@ -967,7 +981,7 @@ public class DetailActivity extends Activity {
         // Multi-segment proportional bar
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackground(round(0x141C1B22, 4, 0));
+        bar.setBackground(round(UiTheme.DIVIDER, 4, 0));
         if (Build.VERSION.SDK_INT >= 21) {
             bar.setClipToOutline(true);
             bar.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
@@ -997,7 +1011,9 @@ public class DetailActivity extends Activity {
         glp.topMargin = dp(6);
 
         String[] names = {"TAP", "HOLD", "SLIDE", "TOUCH", "BREAK"};
-        int[] labelCols = {0xFFDB2777, 0xFFD97706, 0xFF0284C7, 0xFF7C3AED, 0xFFDC2626};
+        int[] labelCols = UiTheme.isCurrentlyDark()
+                ? new int[]{0xFFF472B6, 0xFFFBBF24, 0xFF38BDF8, 0xFFA78BFA, 0xFFF87171}
+                : new int[]{0xFFDB2777, 0xFFD97706, 0xFF0284C7, 0xFF7C3AED, 0xFFDC2626};
         boolean includeTouch = notes[3] > 0;
         boolean firstCell = true;
         for (int i = 0; i < 5; i++) {
@@ -1047,7 +1063,7 @@ public class DetailActivity extends Activity {
         LinearLayout tolBar = new LinearLayout(this);
         tolBar.setOrientation(LinearLayout.HORIZONTAL);
         tolBar.setGravity(Gravity.CENTER_VERTICAL);
-        tolBar.setBackground(round(0xDBE5E0F7, 11, 0x38555CCC));
+        tolBar.setBackground(round(UiTheme.SECONDARY_CONTAINER, 11, UiTheme.OUTLINE_VARIANT));
         tolBar.setPadding(dp(10), dp(6), dp(10), dp(6));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1109,7 +1125,7 @@ public class DetailActivity extends Activity {
 
         final LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(0xE8FAF8FF, 16, UiTheme.OUTLINE_VARIANT));
+        card.setBackground(round(UiTheme.SURFACE, 16, UiTheme.OUTLINE_VARIANT));
         card.setPadding(dp(13), dp(10), dp(13), dp(10));
 
         final LinearLayout header = new LinearLayout(this);
@@ -1212,7 +1228,7 @@ public class DetailActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(0xE8FAF8FF, 16, UiTheme.OUTLINE_VARIANT));
+        card.setBackground(round(UiTheme.SURFACE, 16, UiTheme.OUTLINE_VARIANT));
         card.setPadding(dp(13), dp(10), dp(13), dp(10));
 
         LinearLayout header = new LinearLayout(this);
@@ -1346,6 +1362,28 @@ public class DetailActivity extends Activity {
                 int parsed = parseColor(sh.color);
                 return parsed == 0xFF8695B8 ? UiTheme.PRIMARY : parsed;
         }
+    }
+
+    private int tabInactiveTextColor(Model.Sheet sh, int dIdx) {
+        boolean dark = UiTheme.isCurrentlyDark();
+        switch (dIdx) {
+            case 0: return dark ? 0xFF5BE38A : 0xFF167A3B;
+            case 1: return dark ? 0xFFFDBA4D : 0xFFB86600;
+            case 2: return dark ? 0xFFFF788B : 0xFFC02138;
+            case 3: return dark ? 0xFFD8B4FE : 0xFF7E22CE;
+            case 4: return dark ? 0xFFE9D5FF : 0xFF8C3AD6;
+            default:
+                int c = accentColorForSheet(sh, dIdx);
+                return dark ? lightenColor(c, 0.35f) : darkenColor(c, 0.72f);
+        }
+    }
+
+    private static int lightenColor(int color, float amount) {
+        int a = (color >>> 24) & 0xFF;
+        int r = Math.min(255, Math.round(((color >>> 16) & 0xFF) * (1f - amount) + 255f * amount));
+        int g = Math.min(255, Math.round(((color >>> 8) & 0xFF) * (1f - amount) + 255f * amount));
+        int b = Math.min(255, Math.round((color & 0xFF) * (1f - amount) + 255f * amount));
+        return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
     private static int darkenColor(int color, float factor) {

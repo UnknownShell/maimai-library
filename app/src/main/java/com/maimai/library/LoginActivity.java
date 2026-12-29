@@ -34,6 +34,11 @@ public class LoginActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (shell != null) shell.recreateIfThemeChanged(this);
+    }
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         shell = new UiTheme.PageShell(this, "登录水鱼查分器", "diving-fish.com 账号登录");
@@ -110,7 +115,7 @@ public class LoginActivity extends Activity {
 
         TextView note = new TextView(this);
         note.setText("账号仅保存在本地用于自动同步与查分，请求直连 diving-fish.com");
-        note.setTextColor(0xFF5A6784);
+        note.setTextColor(UiTheme.MUTED_TEXT);
         note.setTextSize(11.5f);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -165,7 +170,7 @@ public class LoginActivity extends Activity {
 
         TextView lxNote = new TextView(this);
         lxNote.setText("遵循落雪个人 API（X-User-Token → /api/v0/user/maimai/player & scores）；同步后也可在代理传分设置中勾选上传至落雪。");
-        lxNote.setTextColor(0xFF5A6784);
+        lxNote.setTextColor(UiTheme.MUTED_TEXT);
         lxNote.setTextSize(11.5f);
         lxNote.setPadding(0, dp(8), 0, 0);
         lxCard.addView(lxNote);
@@ -233,7 +238,7 @@ public class LoginActivity extends Activity {
 
             TextView name = new TextView(this);
             name.setText(a.username);
-            name.setTextColor(0xFF23304A);
+            name.setTextColor(UiTheme.ON_SURFACE);
             name.setTextSize(15f);
             name.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
@@ -246,7 +251,7 @@ public class LoginActivity extends Activity {
 
             TextView del = UiTheme.makeBtn(this, "删除", false);
             del.setTextSize(11.5f);
-            del.setTextColor(0xFFC02138);
+            del.setTextColor(UiTheme.isCurrentlyDark() ? 0xFFFF788B : 0xFFC02138);
             del.setPadding(dp(10), dp(4), dp(10), dp(4));
             del.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
@@ -260,7 +265,7 @@ public class LoginActivity extends Activity {
             col.addView(row);
             if (i != list.size() - 1) {
                 View dv = new View(this);
-                dv.setBackgroundColor(0x14000000);
+                dv.setBackgroundColor(UiTheme.DIVIDER);
                 col.addView(dv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
             }
         }

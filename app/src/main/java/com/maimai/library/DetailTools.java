@@ -370,7 +370,7 @@ public class DetailTools {
         row.setPadding(0, UiTheme.dp(act, header ? 2 : 5), 0, UiTheme.dp(act, header ? 6 : 5));
         if (!header) {
             View sep = new View(act);
-            sep.setBackgroundColor(0x181C1B22);
+            sep.setBackgroundColor(UiTheme.DIVIDER);
             parent.addView(sep, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(act, 1)));
         }
         String[] cols = {c1, c2, c3};
@@ -721,7 +721,7 @@ public class DetailTools {
         row.addView(lblTv, new LinearLayout.LayoutParams(UiTheme.dp(act, 78), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         FrameLayout barBg = new FrameLayout(act);
-        barBg.setBackground(UiTheme.round(act, 0x1A1C1B22, 5, 0));
+        barBg.setBackground(UiTheme.round(act, UiTheme.DIVIDER, 5, 0));
         double pct = total > 0 ? (count * 100.0 / total) : 0.0;
         View fill = new View(act);
         fill.setBackground(UiTheme.round(act, barColor, 5, 0));

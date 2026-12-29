@@ -94,6 +94,11 @@ public class LevelCheckActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (shell != null) shell.recreateIfThemeChanged(this);
+    }
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Model.ensureLoaded(this);
@@ -246,11 +251,11 @@ public class LevelCheckActivity extends Activity {
         col.setGravity(Gravity.CENTER);
         TextView lbl = new TextView(this);
         lbl.setText(label);
-        lbl.setTextColor(0xFF5A6784);
+        lbl.setTextColor(UiTheme.MUTED_TEXT);
         lbl.setTextSize(10.5f);
         TextView val = new TextView(this);
         val.setText("0/0");
-        val.setTextColor(0xFF232838);
+        val.setTextColor(UiTheme.ON_SURFACE);
         val.setTextSize(13f);
         val.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(lbl);
@@ -401,7 +406,7 @@ public class LevelCheckActivity extends Activity {
                     tv = (TextView) convertView;
                 } else {
                     tv = new TextView(LevelCheckActivity.this);
-                    tv.setTextColor(0xFF232838);
+                    tv.setTextColor(UiTheme.ON_SURFACE);
                     tv.setTextSize(14f);
                     tv.setTypeface(Typeface.DEFAULT_BOLD);
                     tv.setPadding(dp(4), dp(10), dp(4), dp(6));

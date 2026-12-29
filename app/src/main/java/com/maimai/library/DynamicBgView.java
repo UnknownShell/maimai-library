@@ -8,6 +8,8 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.LightingColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -18,9 +20,9 @@ import android.view.View;
 
 /**
  * Optimized parallax scene recreated from "MaimaiData" (PaperPig/MaimaiData, v2.7.0):
+ *  - Supports Day (Rainbow Sky) and Night (Aurora Moon & Stars) themes seamlessly
  *  - Global continuous timeline (never resets on page/level changes)
  *  - Shared raw assets + pre-composited static background + pre-scaled sprites
- *    (zero per-frame bitmap scaling)
  *  - Vsync-locked postInvalidateOnAnimation() for smooth 60/90/120fps rendering
  */
 public class DynamicBgView extends View {
@@ -37,20 +39,24 @@ public class DynamicBgView extends View {
 
     // Shared decoded source bitmaps (loaded once per process)
     private static Bitmap rawPat, rawAurora, rawStarWhite, rawStarYellow, rawRainbow,
-            rawRainbowBottom, rawShines, rawChara, rawLaundry, rawStarHead, rawStarTail;
-    private static Bitmap rawCloudBl, rawCloudBr, rawCloudBc, rawCloudFl, rawCloudFr, rawCloudFc;
+            rawRainbowBottom, rawShines, rawChara, rawLaundry, rawStarHead, rawStarTail, rawMoon;
     private static boolean rawLoaded = false;
 
     // Shared pre-composited / pre-scaled cache for the current viewport size
     private static int cachedW = 0, cachedH = 0;
     private static float cachedDens = 0f;
-    private static Bitmap staticBg; // RGB_565: gradient + rainbow + rainbowBottom + shines
-    private static Bitmap sAurora, sChara, sLaundry;
+    private static boolean cachedDark = false;
+    private static Bitmap staticBg; // RGB_565: gradient + rainbow + rainbowBottom + shines (+ moon in night)
+    private static Bitmap sAurora, sChara, sLaundry, sMoon;
     private static Bitmap sCloudBl, sCloudBr, sCloudBc, sCloudFl, sCloudFr, sCloudFc;
     private static Bitmap sStarY30, sStarY20, sStarW30;
     private static final Bitmap[] sShootHead = new Bitmap[4];
     private static final Bitmap[] sShootTail = new Bitmap[4];
     private static LinearGradient cachedScrim;
+
+    private static final ColorFilter NIGHT_CLOUD_FILTER = new LightingColorFilter(0xFF4B5994, 0x000A0E24);
+    private static final ColorFilter NIGHT_CHARA_FILTER = new LightingColorFilter(0xFFD6DCFF, 0x00080A1C);
+    private static final ColorFilter NIGHT_RAINBOW_FILTER = new LightingColorFilter(0xFF4B5896, 0x00070B1E);
 
     private final float dens;
     private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -86,6 +92,7 @@ public class DynamicBgView extends View {
         rawLaundry = Covers.loadAsset(c, "laundry.png");
         rawStarHead = Covers.loadAsset(c, "star_head.png");
         rawStarTail = Covers.loadAsset(c, "star_tail.png");
+        rawMoon = Covers.loadAsset(c, "moon.png");
         rawCloudBl = Covers.loadAsset(c, "cloud_bl.png");
         rawCloudBr = Covers.loadAsset(c, "cloud_br.png");
         rawCloudBc = Covers.loadAsset(c, "cloud_bc.png");
@@ -95,74 +102,106 @@ public class DynamicBgView extends View {
         rawLoaded = true;
     }
 
+    private static Bitmap rawCloudBl, rawCloudBr, rawCloudBc, rawCloudFl, rawCloudFr, rawCloudFc;
+
     private static Bitmap scaleTo(Bitmap src, int w, int h) {
         if (src == null || w <= 0 || h <= 0) return null;
         if (src.getWidth() == w && src.getHeight() == h) return src;
         return Bitmap.createScaledBitmap(src, w, h, true);
     }
 
-    private static void ensureScaledCache(int w, int h, float dens) {
+    private static void ensureScaledCache(int w, int h, float dens, boolean dark) {
         if (w <= 0 || h <= 0) return;
-        if (w == cachedW && h == cachedH && Math.abs(dens - cachedDens) < 0.01f && staticBg != null) {
+        if (w == cachedW && h == cachedH && Math.abs(dens - cachedDens) < 0.01f
+                && dark == cachedDark && staticBg != null) {
             return;
         }
-        ensureScaledCacheLocked(w, h, dens);
+        ensureScaledCacheLocked(w, h, dens, dark);
     }
 
-    private static synchronized void ensureScaledCacheLocked(int w, int h, float dens) {
+    private static synchronized void ensureScaledCacheLocked(int w, int h, float dens, boolean dark) {
         if (w <= 0 || h <= 0) return;
-        if (w == cachedW && h == cachedH && Math.abs(dens - cachedDens) < 0.01f && staticBg != null) {
+        if (w == cachedW && h == cachedH && Math.abs(dens - cachedDens) < 0.01f
+                && dark == cachedDark && staticBg != null) {
             return;
         }
+        boolean sizeChanged = (w != cachedW || h != cachedH || Math.abs(dens - cachedDens) >= 0.01f || sAurora == null);
         cachedW = w;
         cachedH = h;
         cachedDens = dens;
+        cachedDark = dark;
 
-        // Pre-composite static full-screen layers (gradient + rainbow + rainbowBottom + shines)
+        // Pre-composite static full-screen layers (gradient + rainbow + rainbowBottom + shines [+ moon])
         Bitmap bg = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
         Canvas bc = new Canvas(bg);
         Paint gp = new Paint();
-        gp.setShader(new LinearGradient(0, 0, 0, h, 0xFF7C81FF, 0xFFC1F7E1, Shader.TileMode.CLAMP));
+        if (dark) {
+            gp.setShader(new LinearGradient(0, 0, 0, h,
+                    new int[]{0xFF0B0F26, 0xFF151C42, 0xFF21244E},
+                    new float[]{0f, 0.52f, 1f},
+                    Shader.TileMode.CLAMP));
+        } else {
+            gp.setShader(new LinearGradient(0, 0, 0, h, 0xFF7C81FF, 0xFFC1F7E1, Shader.TileMode.CLAMP));
+        }
         bc.drawRect(0, 0, w, h, gp);
 
         Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
         if (rawRainbow != null || rawRainbowBottom != null) {
             float rbW = w, rbH = w * 216f / 800f, rbTop = 0.9f * h - rbH;
             float rW = w, rH = w * 399f / 763f, rBottom = rbTop + 30f * dens, rTop = rBottom - rH;
+            if (dark) {
+                p.setAlpha(95);
+                p.setColorFilter(NIGHT_RAINBOW_FILTER);
+            }
             if (rawRainbow != null) bc.drawBitmap(rawRainbow, null, new RectF(0, rTop, rW, rTop + rH), p);
             if (rawRainbowBottom != null) bc.drawBitmap(rawRainbowBottom, null, new RectF(0, rbTop, rbW, rbTop + rbH), p);
+            p.setAlpha(255);
+            p.setColorFilter(null);
         }
         if (rawShines != null) {
+            p.setAlpha(dark ? 165 : 255);
             bc.drawBitmap(rawShines, null, new RectF(0, 0, w, h), p);
+            p.setAlpha(255);
         }
         staticBg = bg;
 
-        sAurora = scaleTo(rawAurora, (int) (1010f * dens), (int) (168f * dens));
-        sCloudBl = scaleTo(rawCloudBl, (int) (253f * dens), (int) (132f * dens));
-        sCloudBr = scaleTo(rawCloudBr, (int) (185f * dens), (int) (97f * dens));
-        sCloudBc = scaleTo(rawCloudBc, (int) (115f * dens), (int) (75f * dens));
-        sCloudFl = scaleTo(rawCloudFl, (int) (148f * dens), (int) (70f * dens));
-        sCloudFr = scaleTo(rawCloudFr, (int) (178f * dens), (int) (82f * dens));
-        sCloudFc = scaleTo(rawCloudFc, (int) (127f * dens), (int) (61f * dens));
+        if (sizeChanged) {
+            sAurora = scaleTo(rawAurora, (int) (1010f * dens), (int) (168f * dens));
+            sMoon = scaleTo(rawMoon, Math.round(70f * dens), Math.round(70f * dens));
+            sCloudBl = scaleTo(rawCloudBl, (int) (253f * dens), (int) (132f * dens));
+            sCloudBr = scaleTo(rawCloudBr, (int) (185f * dens), (int) (97f * dens));
+            sCloudBc = scaleTo(rawCloudBc, (int) (115f * dens), (int) (75f * dens));
+            sCloudFl = scaleTo(rawCloudFl, (int) (148f * dens), (int) (70f * dens));
+            sCloudFr = scaleTo(rawCloudFr, (int) (178f * dens), (int) (82f * dens));
+            sCloudFc = scaleTo(rawCloudFc, (int) (127f * dens), (int) (61f * dens));
 
-        sStarY30 = scaleTo(rawStarYellow, (int) (30f * dens), (int) (30f * dens));
-        sStarY20 = scaleTo(rawStarYellow, (int) (20f * dens), (int) (20f * dens));
-        sStarW30 = scaleTo(rawStarWhite, (int) (30f * dens), (int) (30f * dens));
+            sStarY30 = scaleTo(rawStarYellow, (int) (30f * dens), (int) (30f * dens));
+            sStarY20 = scaleTo(rawStarYellow, (int) (20f * dens), (int) (20f * dens));
+            sStarW30 = scaleTo(rawStarWhite, (int) (30f * dens), (int) (30f * dens));
 
-        float[] shootSizes = {77f * dens, 77f * dens, 154f * dens, 232f * dens};
-        for (int i = 0; i < 4; i++) {
-            int head = Math.max(1, Math.round(shootSizes[i] * 0.14f));
-            int tail = Math.max(1, Math.round(shootSizes[i] * 0.91f));
-            sShootHead[i] = scaleTo(rawStarHead, head, head);
-            sShootTail[i] = scaleTo(rawStarTail, tail, tail);
+            float[] shootSizes = {77f * dens, 77f * dens, 154f * dens, 232f * dens};
+            for (int i = 0; i < 4; i++) {
+                int head = Math.max(1, Math.round(shootSizes[i] * 0.14f));
+                int tail = Math.max(1, Math.round(shootSizes[i] * 0.91f));
+                sShootHead[i] = scaleTo(rawStarHead, head, head);
+                sShootTail[i] = scaleTo(rawStarTail, tail, tail);
+            }
+
+            float cw = 0.8f * w, ch = cw * 879f / 800f;
+            sChara = scaleTo(rawChara, Math.round(cw), Math.round(ch));
+            float lw = 155f * dens, lh = lw * 429f / 466f;
+            sLaundry = scaleTo(rawLaundry, Math.round(lw), Math.round(lh));
         }
 
-        float cw = 0.8f * w, ch = cw * 879f / 800f;
-        sChara = scaleTo(rawChara, Math.round(cw), Math.round(ch));
-        float lw = 155f * dens, lh = lw * 429f / 466f;
-        sLaundry = scaleTo(rawLaundry, Math.round(lw), Math.round(lh));
+        if (dark && sMoon != null) {
+            Paint mp = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+            mp.setAlpha(215);
+            bc.drawBitmap(sMoon, w - sMoon.getWidth() - 20f * dens, 90f * dens, mp);
+        }
 
-        cachedScrim = new LinearGradient(0, 0, 0, 170f * dens, 0xAAFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
+        cachedScrim = dark
+                ? new LinearGradient(0, 0, 0, 170f * dens, 0xA80A0D1E, 0x000A0D1E, Shader.TileMode.CLAMP)
+                : new LinearGradient(0, 0, 0, 170f * dens, 0xAAFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
     }
 
     private float dp(float v) { return v * dens; }
@@ -195,11 +234,14 @@ public class DynamicBgView extends View {
     }
 
     private void drawCloud(Canvas c, Bitmap b, boolean fromRight, float margin, float top,
-                           long dur, long t, float dist) {
+                           long dur, long t, float dist, boolean dark) {
         if (b == null) return;
         float left = fromRight ? (getWidth() - b.getWidth() - margin) : margin;
         float ph = phase(t, dur);
-        drawBmp(c, b, left + dist * ph, top, pulse(ph, 0.2f, 0.8f));
+        float a = pulse(ph, 0.2f, 0.8f) * (dark ? 0.42f : 1f);
+        bmpPaint.setColorFilter(dark ? NIGHT_CLOUD_FILTER : null);
+        drawBmp(c, b, left + dist * ph, top, a);
+        bmpPaint.setColorFilter(null);
     }
 
     public static int getBgMode(Context c) {
@@ -217,6 +259,10 @@ public class DynamicBgView extends View {
             c.getApplicationContext().getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
                     .edit().putInt("bg_mode", clamped).apply();
         }
+        notifyThemeChanged();
+    }
+
+    public static void notifyThemeChanged() {
         synchronized (ACTIVE_VIEWS) {
             for (DynamicBgView v : ACTIVE_VIEWS) {
                 if (v != null && v.attached) {
@@ -234,7 +280,7 @@ public class DynamicBgView extends View {
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        ensureScaledCache(w, h, dens);
+        ensureScaledCache(w, h, dens, UiTheme.isDark(getContext()));
     }
 
     @Override protected void onAttachedToWindow() {
@@ -261,12 +307,13 @@ public class DynamicBgView extends View {
     @Override protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0) return;
-        ensureScaledCache(w, h, dens);
+        boolean dark = UiTheme.isDark(getContext());
+        ensureScaledCache(w, h, dens, dark);
 
         long t = SystemClock.uptimeMillis() - GLOBAL_START;
         int mode = getBgMode(getContext());
 
-        // 0 + 8 + 9) pre-composited static background (gradient + rainbow + shines)
+        // 0 + 8 + 9) pre-composited static background (gradient + rainbow + shines [+ moon])
         if (staticBg != null) {
             c.drawBitmap(staticBg, 0f, 0f, opaquePaint);
         }
@@ -282,9 +329,11 @@ public class DynamicBgView extends View {
         if (sAurora != null) {
             float aw = sAurora.getWidth();
             float ph = phase(t, 90000);
-            drawBmp(c, sAurora, -(aw - w) * ph, dp(-66), pulse(ph, 0.01f, 0.99f));
+            float a1 = pulse(ph, 0.01f, 0.99f) * (dark ? 0.92f : 1f);
+            drawBmp(c, sAurora, -(aw - w) * ph, dp(-66), a1);
             float ph2 = phase(t, 120000);
-            drawBmp(c, sAurora, (w - aw) + (aw - w) * ph2, dp(-66), pulse(ph2, 0.01f, 0.99f));
+            float a2 = pulse(ph2, 0.01f, 0.99f) * (dark ? 0.92f : 1f);
+            drawBmp(c, sAurora, (w - aw) + (aw - w) * ph2, dp(-66), a2);
         }
 
         // 3) tiling pattern
@@ -292,16 +341,17 @@ public class DynamicBgView extends View {
             float pr = phase(t, 50000);
             shaderM.setTranslate(-pr * w, -(1f - pr) * h);
             patShader.setLocalMatrix(shaderM);
+            patPaint.setAlpha(dark ? 64 : 255);
             c.drawRect(0, 0, w, h, patPaint);
         }
 
         // 4) clouds
-        drawCloud(c, sCloudBl, false, dp(-82), 0, 12000, t, dp(253));
-        drawCloud(c, sCloudBr, true,  dp(50),  dp(164), 14000, t, dp(185));
-        drawCloud(c, sCloudBc, true,  dp(0),   dp(324), 13000, t, dp(115));
-        drawCloud(c, sCloudFl, false, dp(18),  dp(268), 18000, t, dp(148));
-        drawCloud(c, sCloudFr, true,  dp(0),   dp(146), 20000, t, dp(178));
-        drawCloud(c, sCloudFc, true,  dp(20),  dp(360), 19000, t, dp(127));
+        drawCloud(c, sCloudBl, false, dp(-82), 0, 12000, t, dp(253), dark);
+        drawCloud(c, sCloudBr, true,  dp(50),  dp(164), 14000, t, dp(185), dark);
+        drawCloud(c, sCloudBc, true,  dp(0),   dp(324), 13000, t, dp(115), dark);
+        drawCloud(c, sCloudFl, false, dp(18),  dp(268), 18000, t, dp(148), dark);
+        drawCloud(c, sCloudFr, true,  dp(0),   dp(146), 20000, t, dp(178), dark);
+        drawCloud(c, sCloudFc, true,  dp(20),  dp(360), 19000, t, dp(127), dark);
 
         // 6) twinkling stars
         drawRot(c, sStarY30, dp(12), dp(115), pulse(phase(t, 2000), 0.45f, 0.55f), 360f * phase(t, 2000));
@@ -319,16 +369,19 @@ public class DynamicBgView extends View {
         if (sChara != null) {
             float cx = (w - sChara.getWidth()) * 0.5f;
             float cy = (h - sChara.getHeight()) * 0.5f + fy;
-            bmpPaint.setAlpha(255);
+            bmpPaint.setColorFilter(dark ? NIGHT_CHARA_FILTER : null);
+            bmpPaint.setAlpha(dark ? 200 : 255);
             c.drawBitmap(sChara, cx, cy, bmpPaint);
             if (sLaundry != null) {
                 float lx = (w + sChara.getWidth()) * 0.5f - sLaundry.getWidth();
                 float ly = cy + sChara.getHeight() - sLaundry.getHeight();
                 c.drawBitmap(sLaundry, lx, ly, bmpPaint);
             }
+            bmpPaint.setColorFilter(null);
+            bmpPaint.setAlpha(255);
         }
 
-        // subtle light scrim at top
+        // subtle scrim at top
         if (cachedScrim != null) {
             if (scrimPaint.getShader() != cachedScrim) scrimPaint.setShader(cachedScrim);
             c.drawRect(0, 0, w, dp(170), scrimPaint);

@@ -61,6 +61,11 @@ public class ProberActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (shell != null) shell.recreateIfThemeChanged(this);
+    }
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Model.ensureLoaded(this);
@@ -114,7 +119,7 @@ public class ProberActivity extends Activity {
 
         statusView = new TextView(this);
         statusView.setText("正在加载查分数据...");
-        statusView.setTextColor(0xFF3C4763);
+        statusView.setTextColor(UiTheme.ON_SURFACE_VARIANT);
         statusView.setTextSize(11.5f);
         statusRow.addView(statusView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -1200,7 +1205,7 @@ public class ProberActivity extends Activity {
             if (getItemViewType(pos) == 1) {
                 TextView div = (convert instanceof TextView) ? (TextView) convert : new TextView(ProberActivity.this);
                 div.setText(currentTab == 0 ? "───── best 35 分界线 ─────" : "───── best 15 分界线 ─────");
-                div.setTextColor(0xFF344494);
+                div.setTextColor(UiTheme.PRIMARY);
                 div.setTextSize(12f);
                 div.setTypeface(Typeface.DEFAULT_BOLD);
                 div.setGravity(Gravity.CENTER);
