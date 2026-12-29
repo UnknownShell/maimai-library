@@ -10,8 +10,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.graphics.Rect;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -50,6 +52,10 @@ public class DetailActivity extends Activity {
     private final Map<String, List<Model.Sheet>> sheetsByType = new LinkedHashMap<>();
     private int selectedTypeIdx = 0;
     private int selectedSheetIdx = 0;
+    private String preferredChartType = null;
+    private int preferredDiffIdx = -1;
+    private float swipeDownX = 0f, swipeDownY = 0f;
+    private boolean swipeTracking = false;
 
     private LinearLayout typeSwitchHost;
     private LinearLayout diffTabsHost;
@@ -79,6 +85,43 @@ public class DetailActivity extends Activity {
         if (shell != null) shell.recreateIfThemeChanged(this);
     }
 
+    @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (workbenchHost != null && ev != null) {
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                Rect rect = new Rect();
+                if (workbenchHost.getGlobalVisibleRect(rect)
+                        && rect.contains((int) ev.getRawX(), (int) ev.getRawY())) {
+                    swipeTracking = true;
+                    swipeDownX = ev.getRawX();
+                    swipeDownY = ev.getRawY();
+                } else {
+                    swipeTracking = false;
+                }
+            } else if (action == MotionEvent.ACTION_UP && swipeTracking) {
+                swipeTracking = false;
+                float dx = ev.getRawX() - swipeDownX;
+                float dy = ev.getRawY() - swipeDownY;
+                if (Math.abs(dx) > dp(56) && Math.abs(dx) > Math.abs(dy) * 1.8f) {
+                    List<Model.Sheet> list = currentTypeSheets();
+                    if (list.size() > 1) {
+                        int next = selectedSheetIdx + (dx < 0 ? 1 : -1);
+                        if (next >= 0 && next < list.size()) {
+                            selectedSheetIdx = next;
+                            multiverExpanded = false;
+                            renderDifficultyTabs();
+                            renderActiveSheet();
+                            return true;
+                        }
+                    }
+                }
+            } else if (action == MotionEvent.ACTION_CANCEL) {
+                swipeTracking = false;
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         Model.ensureLoaded(this);
@@ -89,6 +132,8 @@ public class DetailActivity extends Activity {
         }
 
         String id = getIntent().getStringExtra("songId");
+        preferredChartType = getIntent().getStringExtra("chartType");
+        preferredDiffIdx = getIntent().getIntExtra("diffIdx", -1);
         song = Model.byId(id);
 
         String sub = song == null ? "" : (song.category + " · " + song.version);
@@ -421,6 +466,38 @@ public class DetailActivity extends Activity {
     }
 
     private void pickDefaultSelection() {
+        // First honor explicit chartType/diffIdx intent extras (e.g. from ProberActivity or PushAdvice)
+        if ((preferredChartType != null && !preferredChartType.isEmpty()) || preferredDiffIdx >= 0) {
+            int matchType = -1, matchSheet = -1;
+            int bestExtraScore = -1;
+            for (int ti = 0; ti < chartTypes.size(); ti++) {
+                String tp = chartTypes.get(ti);
+                boolean typeOk = (preferredChartType == null || preferredChartType.isEmpty())
+                        || tp.equalsIgnoreCase(preferredChartType)
+                        || ("STD".equalsIgnoreCase(preferredChartType) && "SD".equalsIgnoreCase(tp));
+                List<Model.Sheet> list = sheetsByType.get(tp);
+                if (list == null) continue;
+                for (int si = 0; si < list.size(); si++) {
+                    int dIdx = diffIndexOf(list.get(si).diff);
+                    boolean diffOk = (preferredDiffIdx < 0) || (dIdx == preferredDiffIdx);
+                    int sc = (typeOk ? 4 : 0) + (diffOk ? 8 : 0);
+                    if (typeOk && diffOk && sc > bestExtraScore) {
+                        bestExtraScore = sc;
+                        matchType = ti;
+                        matchSheet = si;
+                    } else if (diffOk && bestExtraScore < 8 && sc > bestExtraScore) {
+                        bestExtraScore = sc;
+                        matchType = ti;
+                        matchSheet = si;
+                    }
+                }
+            }
+            if (matchType >= 0 && matchSheet >= 0) {
+                selectedTypeIdx = matchType;
+                selectedSheetIdx = matchSheet;
+                return;
+            }
+        }
         // Prefer type & chart where user has a score or highest MASTER/Re:MASTER
         int bestType = 0;
         int bestSheet = 0;
@@ -821,6 +898,16 @@ public class DetailActivity extends Activity {
             int lx10 = (int) Math.round(sh.internal * 10.0);
             int[] achis = {970000, 990000, 995000, 1000000, 1005000};
             String[] tags = {"S", "SS", "SS+", "SSS", "SSS+"};
+            int curTierIdx = -1;
+            if (myRec != null) {
+                int ax = (int) Math.round(myRec.achievements * 10000.0);
+                for (int i = 0; i < achis.length; i++) {
+                    if (ax >= achis[i]) curTierIdx = i;
+                }
+            }
+            int targetTierIdx = (myRec != null && curTierIdx < 4) ? (curTierIdx + 1) : -1;
+            boolean darkStrip = UiTheme.isCurrentlyDark();
+
             LinearLayout raStrip = new LinearLayout(this);
             raStrip.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rslp = new LinearLayout.LayoutParams(
@@ -829,25 +916,48 @@ public class DetailActivity extends Activity {
 
             for (int i = 0; i < achis.length; i++) {
                 int ra = RatingCalc.achievementToRating(lx10, achis[i]);
+                boolean isCur = (i == curTierIdx);
+                boolean isTarget = (i == targetTierIdx);
+                boolean isDone = (curTierIdx >= 0 && i < curTierIdx);
                 boolean hi = (i >= 3);
+
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER);
-                cell.setBackground(round(hi ? UiTheme.PRIMARY_CONTAINER : UiTheme.SURFACE_HIGH, 9, 0));
+                if (isCur) {
+                    GradientDrawable cbg = new GradientDrawable(
+                            GradientDrawable.Orientation.TL_BR,
+                            new int[]{UiTheme.PRIMARY_BTN, 0xFF8B5CF6});
+                    cbg.setCornerRadius(dp(9));
+                    cell.setBackground(cbg);
+                    cell.setElevation(dp(3));
+                } else if (isTarget) {
+                    cell.setBackground(round(
+                            darkStrip ? 0xDC2A3268 : 0xFFFFF7E0, 9,
+                            darkStrip ? 0x99FDBA4D : 0xAAD98A1A));
+                } else {
+                    cell.setBackground(round(hi ? UiTheme.PRIMARY_CONTAINER : UiTheme.SURFACE_HIGH, 9, 0));
+                    if (isDone) cell.setAlpha(0.55f);
+                }
                 cell.setPadding(dp(2), dp(5), dp(2), dp(5));
 
                 TextView t1 = new TextView(this);
-                t1.setText(tags[i]);
-                t1.setTextSize(10f);
-                t1.setTextColor(hi ? UiTheme.ON_PRIMARY_CONTAINER : UiTheme.ON_SURFACE_VARIANT);
-                if (hi) t1.setTypeface(Typeface.DEFAULT_BOLD);
+                String tLbl = tags[i] + (isCur ? " 当前" : (isTarget ? " 目标" : ""));
+                t1.setText(tLbl);
+                t1.setTextSize(isCur || isTarget ? 8.8f : 10f);
+                t1.setTextColor(isCur ? 0xFFFFFFFF
+                        : (isTarget ? (darkStrip ? 0xFFFDE68A : 0xFF9A5B00)
+                        : (hi ? UiTheme.ON_PRIMARY_CONTAINER : UiTheme.ON_SURFACE_VARIANT)));
+                if (hi || isCur || isTarget) t1.setTypeface(Typeface.DEFAULT_BOLD);
                 cell.addView(t1);
 
                 TextView t2 = new TextView(this);
                 t2.setText(String.valueOf(ra));
                 t2.setTextSize(12f);
                 t2.setTypeface(Typeface.DEFAULT_BOLD);
-                t2.setTextColor(hi ? UiTheme.ON_PRIMARY_CONTAINER : UiTheme.ON_SURFACE);
+                t2.setTextColor(isCur ? 0xFFFFFFFF
+                        : (isTarget ? (darkStrip ? 0xFFFEF3C7 : 0xFF6B3E00)
+                        : (hi ? UiTheme.ON_PRIMARY_CONTAINER : UiTheme.ON_SURFACE)));
                 cell.addView(t2);
 
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -956,6 +1066,18 @@ public class DetailActivity extends Activity {
                 toolGrid.addView(pills.get(i), plp);
             }
             wb.addView(toolGrid, tglp);
+        }
+
+        if (currentTypeSheets().size() > 1) {
+            TextView swipeHint = new TextView(this);
+            swipeHint.setText("‹ 左右滑动卡片切换难度 ›");
+            swipeHint.setTextColor(UiTheme.MUTED_TEXT);
+            swipeHint.setTextSize(10f);
+            swipeHint.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams shlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            shlp.topMargin = dp(8);
+            wb.addView(swipeHint, shlp);
         }
 
         workbenchHost.addView(wb);

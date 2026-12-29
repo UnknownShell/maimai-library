@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
@@ -13,6 +14,7 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
@@ -42,6 +44,7 @@ public class ProberActivity extends Activity {
 
     private UiTheme.PageShell shell;
     private TextView tabOld, tabNew, statusView, saveBtn, refreshBtn, themeBtn;
+    private TextView totalRatingTv, b35ChipTv, b15ChipTv, floorChipTv, scopeTv;
     private ProgressBar loadingBar;
     private ListView listView;
 
@@ -72,83 +75,188 @@ public class ProberActivity extends Activity {
 
         shell = new UiTheme.PageShell(this, "舞萌DX查分器", "B35 + B15 成绩与导出");
 
-        // Action row (刷新 + 模板 + 保存B50图片)
+        // Circular refresh icon button in TopAppBar
+        refreshBtn = new TextView(this);
+        refreshBtn.setText("↻");
+        refreshBtn.setTextColor(UiTheme.ON_SURFACE);
+        refreshBtn.setTextSize(17f);
+        refreshBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        refreshBtn.setGravity(Gravity.CENTER);
+        refreshBtn.setContentDescription("刷新成绩");
+        refreshBtn.setBackground(UiTheme.round(this, UiTheme.SURFACE_HIGH, 20, UiTheme.OUTLINE_VARIANT));
+        refreshBtn.setElevation(dp(2));
+        LinearLayout.LayoutParams rblp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        rblp.leftMargin = dp(8);
+        shell.headerRow.addView(refreshBtn, rblp);
+
+        // B50 Summary Dashboard Card
+        boolean dark = UiTheme.isCurrentlyDark();
+        LinearLayout heroCard = new LinearLayout(this);
+        heroCard.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable heroGrad = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                dark ? new int[]{0xE02A3268, 0xCC4C2266} : new int[]{0xF2E5E7FF, 0xF0F5E4FA});
+        heroGrad.setCornerRadius(dp(20));
+        heroGrad.setStroke(dp(1), dark ? 0x66A5B4FC : 0x809AA3F0);
+        heroCard.setBackground(heroGrad);
+        heroCard.setElevation(dp(3));
+        heroCard.setPadding(dp(14), dp(13), dp(14), dp(13));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.topMargin = dp(10);
+
+        LinearLayout heroTop = new LinearLayout(this);
+        heroTop.setOrientation(LinearLayout.HORIZONTAL);
+        heroTop.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout heroLeft = new LinearLayout(this);
+        heroLeft.setOrientation(LinearLayout.VERTICAL);
+
+        statusView = new TextView(this);
+        statusView.setText("正在加载查分数据...");
+        statusView.setTextColor(dark ? 0xFFC7CEFF : 0xFF3E4582);
+        statusView.setTextSize(10.5f);
+        statusView.setTypeface(Typeface.DEFAULT_BOLD);
+        statusView.setMaxLines(2);
+        heroLeft.addView(statusView);
+
+        totalRatingTv = new TextView(this);
+        totalRatingTv.setText("--");
+        totalRatingTv.setTextColor(dark ? 0xFFFFFFFF : 0xFF151866);
+        totalRatingTv.setTextSize(28f);
+        totalRatingTv.setTypeface(Typeface.DEFAULT_BOLD);
+        totalRatingTv.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        trlp.topMargin = dp(2);
+        heroLeft.addView(totalRatingTv, trlp);
+
+        LinearLayout pillRow = new LinearLayout(this);
+        pillRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams prlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        prlp.topMargin = dp(5);
+
+        b35ChipTv = makeHeroStatPill("B35 --", dark);
+        b15ChipTv = makeHeroStatPill("B15 --", dark);
+        floorChipTv = makeHeroStatPill("地板 --", dark);
+        LinearLayout.LayoutParams p2lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p2lp.leftMargin = dp(5);
+        LinearLayout.LayoutParams p3lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p3lp.leftMargin = dp(5);
+        pillRow.addView(b35ChipTv);
+        pillRow.addView(b15ChipTv, p2lp);
+        pillRow.addView(floorChipTv, p3lp);
+        heroLeft.addView(pillRow, prlp);
+
+        heroTop.addView(heroLeft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout heroRight = new LinearLayout(this);
+        heroRight.setOrientation(LinearLayout.VERTICAL);
+        heroRight.setGravity(Gravity.END);
+        TextView scopeLbl = new TextView(this);
+        scopeLbl.setText("B15 范围");
+        scopeLbl.setTextColor(dark ? 0xFFC7CEFF : 0xFF4B528C);
+        scopeLbl.setTextSize(10f);
+        heroRight.addView(scopeLbl);
+
+        scopeTv = new TextView(this);
+        scopeTv.setText("--");
+        scopeTv.setTextColor(dark ? 0xFFE4E8FF : 0xFF1F2459);
+        scopeTv.setTextSize(10.5f);
+        scopeTv.setTypeface(Typeface.DEFAULT_BOLD);
+        scopeTv.setGravity(Gravity.END);
+        scopeTv.setMaxLines(2);
+        LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sclp.topMargin = dp(2);
+        heroRight.addView(scopeTv, sclp);
+        heroTop.addView(heroRight);
+        heroCard.addView(heroTop);
+
+        // Action row inside dashboard card (生成 B50 + 推分建议 + 模板)
         LinearLayout actionRow = new LinearLayout(this);
         actionRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams arp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         arp.topMargin = dp(10);
 
-        refreshBtn = UiTheme.makeBtn(this, "刷新成绩", false);
-        themeBtn = UiTheme.makeOutlinedBtn(this, "模板：" + resolveThemeLabel(ProberPrefs.getB50Theme(this)));
+        saveBtn = UiTheme.makeBtn(this, "生成 B50", true);
+        saveBtn.setTextSize(12f);
+        saveBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+        TextView adviceBtn = new TextView(this);
+        adviceBtn.setText("💡 推分建议");
+        adviceBtn.setGravity(Gravity.CENTER);
+        adviceBtn.setTextSize(12f);
+        adviceBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        adviceBtn.setTextColor(dark ? 0xFFFDE68A : 0xFF8A4B00);
+        adviceBtn.setBackground(UiTheme.round(this,
+                dark ? 0x38FFD882 : 0xFFFDF0CC, 14,
+                dark ? 0x88FDBA4D : 0x88D98A1A));
+        adviceBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
+        adviceBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showPushAdviceDialog(); }
+        });
+
+        themeBtn = new TextView(this);
+        themeBtn.setText("模板：" + resolveThemeLabel(ProberPrefs.getB50Theme(this)));
+        themeBtn.setGravity(Gravity.CENTER);
+        themeBtn.setTextSize(11.5f);
+        themeBtn.setTypeface(Typeface.DEFAULT_BOLD);
         themeBtn.setSingleLine(true);
         themeBtn.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        saveBtn = UiTheme.makeBtn(this, "生成 B50", true);
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f);
-        LinearLayout.LayoutParams lpT = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f);
+        themeBtn.setTextColor(dark ? 0xFFE4E8FF : 0xFF211E3A);
+        themeBtn.setBackground(UiTheme.round(this,
+                dark ? 0x20FFFFFF : 0xB8FFFFFF, 14,
+                dark ? 0x55A5B4FC : 0x55636DF2));
+        themeBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        LinearLayout.LayoutParams lpA = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.05f);
+        lpA.leftMargin = dp(6);
+        LinearLayout.LayoutParams lpT = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.95f);
         lpT.leftMargin = dp(6);
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.05f);
-        lp2.leftMargin = dp(6);
-        actionRow.addView(refreshBtn, lp1);
+        actionRow.addView(saveBtn, lp1);
+        actionRow.addView(adviceBtn, lpA);
         actionRow.addView(themeBtn, lpT);
-        actionRow.addView(saveBtn, lp2);
-        shell.root.addView(actionRow, arp);
+        heroCard.addView(actionRow, arp);
+        shell.root.addView(heroCard, hlp);
 
         // Old / New tab switcher
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setBackground(UiTheme.round(this, UiTheme.SURFACE, 18, UiTheme.OUTLINE_VARIANT));
+        tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.topMargin = dp(8);
 
         tabOld = UiTheme.makeBtn(this, "历史版本：0", true);
+        tabOld.setTextSize(12f);
+        tabOld.setPadding(dp(8), dp(7), dp(8), dp(7));
         tabNew = UiTheme.makeBtn(this, "现行版本：0", false);
+        tabNew.setTextSize(12f);
+        tabNew.setPadding(dp(8), dp(7), dp(8), dp(7));
+        tabNew.setBackground(null);
         LinearLayout.LayoutParams tl1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         LinearLayout.LayoutParams tl2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tl2.leftMargin = dp(8);
         tabs.addView(tabOld, tl1);
         tabs.addView(tabNew, tl2);
         shell.root.addView(tabs, tlp);
 
-        LinearLayout statusRow = new LinearLayout(this);
-        statusRow.setOrientation(LinearLayout.HORIZONTAL);
-        statusRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = dp(6);
-
-        statusView = new TextView(this);
-        statusView.setText("正在加载查分数据...");
-        statusView.setTextColor(UiTheme.ON_SURFACE_VARIANT);
-        statusView.setTextSize(11.5f);
-        statusRow.addView(statusView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView adviceBtn = new TextView(this);
-        adviceBtn.setText("💡 推分建议");
-        adviceBtn.setTextColor(UiTheme.ON_SECONDARY_CONTAINER);
-        adviceBtn.setTextSize(11.5f);
-        adviceBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        adviceBtn.setBackground(UiTheme.chipBg(this, true));
-        adviceBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
-        adviceBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { showPushAdviceDialog(); }
-        });
-        LinearLayout.LayoutParams ablp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ablp.leftMargin = dp(6);
-        statusRow.addView(adviceBtn, ablp);
-        shell.root.addView(statusRow, slp);
-
         loadingBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         loadingBar.setIndeterminate(true);
         shell.root.addView(loadingBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(6)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(5)));
 
         listView = new ListView(this);
         listView.setDivider(null);
         listView.setDividerHeight(dp(8));
         listView.setClipToPadding(false);
-        listView.setPadding(0, dp(6), 0, dp(16));
+        listView.setPadding(0, dp(4), 0, dp(16));
         adapter = new RecordAdapter();
         listView.setAdapter(adapter);
         shell.root.addView(listView, new LinearLayout.LayoutParams(
@@ -182,6 +290,8 @@ public class ProberActivity extends Activity {
                     if (s != null) {
                         Intent it = new Intent(ProberActivity.this, DetailActivity.class);
                         it.putExtra("songId", s.id);
+                        it.putExtra("chartType", "DX".equalsIgnoreCase(rec.type) ? "DX" : "STD");
+                        it.putExtra("diffIdx", rec.levelIndex);
                         startActivity(it);
                     }
                 }
@@ -192,12 +302,28 @@ public class ProberActivity extends Activity {
         DetailTools.fetchChartStatsAsync(this, null);
     }
 
+    private TextView makeHeroStatPill(String text, boolean dark) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(10f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(dark ? 0xFFE4E8FF : 0xFF211E3A);
+        tv.setBackground(UiTheme.round(this, dark ? 0x22FFFFFF : 0xA8FFFFFF, 7, 0));
+        tv.setPadding(dp(7), dp(2.5f), dp(7), dp(2.5f));
+        return tv;
+    }
+
     private void switchTab(int t) {
         currentTab = t;
-        tabOld.setBackground(t == 0 ? UiTheme.primaryBtnBg(this, 20) : UiTheme.tonalBtnBg(this, 20));
-        tabOld.setTextColor(t == 0 ? UiTheme.ON_PRIMARY : UiTheme.ON_SECONDARY_CONTAINER);
-        tabNew.setBackground(t == 1 ? UiTheme.primaryBtnBg(this, 20) : UiTheme.tonalBtnBg(this, 20));
-        tabNew.setTextColor(t == 1 ? UiTheme.ON_PRIMARY : UiTheme.ON_SECONDARY_CONTAINER);
+        tabOld.setBackground(t == 0 ? UiTheme.primaryBtnBg(this, 15) : null);
+        tabOld.setTextColor(t == 0 ? UiTheme.ON_PRIMARY : UiTheme.ON_SURFACE_VARIANT);
+        tabNew.setBackground(t == 1 ? UiTheme.primaryBtnBg(this, 15) : null);
+        tabNew.setTextColor(t == 1 ? UiTheme.ON_PRIMARY : UiTheme.ON_SURFACE_VARIANT);
+        if (floorChipTv != null) {
+            List<ProberRecord> pool = (t == 0) ? b35 : b15;
+            int fl = pool.isEmpty() ? 0 : pool.get(pool.size() - 1).computedRating();
+            floorChipTv.setText(fl > 0 ? ("地板 " + fl) : "地板 --");
+        }
         adapter.notifyDataSetChanged();
         listView.setSelection(0);
     }
@@ -817,7 +943,7 @@ public class ProberActivity extends Activity {
 
                         row.setOnClickListener(new View.OnClickListener() {
                             public void onClick(View v) {
-                                openSongDetail(r.songKey, r.songId, r.title);
+                                openSongDetail(r.songKey, r.songId, r.title, r.type, r.levelIndex);
                             }
                         });
                         body.addView(row, rlp);
@@ -921,7 +1047,7 @@ public class ProberActivity extends Activity {
 
                         row.setOnClickListener(new View.OnClickListener() {
                             public void onClick(View v) {
-                                openSongDetail(chItem.songKey, chItem.songId, chItem.title);
+                                openSongDetail(chItem.songKey, chItem.songId, chItem.title, chItem.type, chItem.levelIndex);
                             }
                         });
                         body.addView(row, rlp);
@@ -952,13 +1078,19 @@ public class ProberActivity extends Activity {
         }
     }
 
-    private void openSongDetail(String songKey, int dfId, String title) {
+    private void openSongDetail(String songKey, int dfId, String title, String chartType, int diffIdx) {
         Model.Song s = (songKey != null && !songKey.isEmpty()) ? Model.byId(songKey) : null;
         if (s == null && dfId > 0) s = Model.byDfId(dfId);
         if (s == null) s = Model.findByUnionSong(dfId, title);
         if (s != null) {
             Intent it = new Intent(ProberActivity.this, DetailActivity.class);
             it.putExtra("songId", s.id);
+            if (chartType != null && !chartType.isEmpty()) {
+                it.putExtra("chartType", "DX".equalsIgnoreCase(chartType) ? "DX" : "STD");
+            }
+            if (diffIdx >= 0) {
+                it.putExtra("diffIdx", diffIdx);
+            }
             startActivity(it);
         }
     }
@@ -1204,13 +1336,18 @@ public class ProberActivity extends Activity {
         public View getView(int pos, View convert, ViewGroup parent) {
             if (getItemViewType(pos) == 1) {
                 TextView div = (convert instanceof TextView) ? (TextView) convert : new TextView(ProberActivity.this);
-                div.setText(currentTab == 0 ? "───── best 35 分界线 ─────" : "───── best 15 分界线 ─────");
+                List<ProberRecord> pool = currentTab == 0 ? b35 : b15;
+                int fl = pool.isEmpty() ? 0 : pool.get(pool.size() - 1).computedRating();
+                String flTxt = fl > 0 ? ("（地板 Ra " + fl + "）") : "";
+                div.setText(currentTab == 0
+                        ? ("───── best 35 分界线" + flTxt + " ─────")
+                        : ("───── best 15 分界线" + flTxt + " ─────"));
                 div.setTextColor(UiTheme.PRIMARY);
-                div.setTextSize(12f);
+                div.setTextSize(11.5f);
                 div.setTypeface(Typeface.DEFAULT_BOLD);
                 div.setGravity(Gravity.CENTER);
                 div.setBackground(UiTheme.glass(ProberActivity.this, 12));
-                div.setPadding(dp(8), dp(8), dp(8), dp(8));
+                div.setPadding(dp(8), dp(7), dp(8), dp(7));
                 return div;
             }
 
@@ -1218,16 +1355,33 @@ public class ProberActivity extends Activity {
             if (convert == null || convert instanceof TextView) {
                 outer = new LinearLayout(ProberActivity.this);
                 outer.setOrientation(LinearLayout.HORIZONTAL);
-                outer.setPadding(dp(4), dp(4), dp(6), dp(4));
+                outer.setPadding(dp(5), dp(5), dp(7), dp(5));
 
                 FrameLayout jacketBox = new FrameLayout(ProberActivity.this);
                 jacketBox.setTag("jacketBox");
-                jacketBox.setPadding(dp(3), dp(3), dp(3), dp(3));
+                if (Build.VERSION.SDK_INT >= 21) {
+                    jacketBox.setClipToOutline(true);
+                    jacketBox.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+                }
                 ImageView iv = new ImageView(ProberActivity.this);
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 iv.setTag("cover");
                 jacketBox.addView(iv, new FrameLayout.LayoutParams(dp(64), dp(64)));
-                outer.addView(jacketBox);
+
+                TextView rankCorner = new TextView(ProberActivity.this);
+                rankCorner.setTag("rankCorner");
+                rankCorner.setTextSize(9f);
+                rankCorner.setTypeface(Typeface.DEFAULT_BOLD);
+                rankCorner.setPadding(dp(4.5f), dp(1), dp(4.5f), dp(1));
+                rankCorner.setBackground(UiTheme.round(ProberActivity.this, 0xCC0C0F1E, 5, 0));
+                FrameLayout.LayoutParams rclp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP | Gravity.START);
+                rclp.leftMargin = dp(3);
+                rclp.topMargin = dp(3);
+                jacketBox.addView(rankCorner, rclp);
+
+                outer.addView(jacketBox, new LinearLayout.LayoutParams(dp(64), dp(64)));
 
                 LinearLayout mid = new LinearLayout(ProberActivity.this);
                 mid.setOrientation(LinearLayout.VERTICAL);
@@ -1294,11 +1448,11 @@ public class ProberActivity extends Activity {
                 ImageView typeIv = new ImageView(ProberActivity.this); typeIv.setTag("type");
 
                 iconsRow.addView(rankIv, new LinearLayout.LayoutParams(dp(48), dp(20)));
-                LinearLayout.LayoutParams fcp = new LinearLayout.LayoutParams(dp(24), dp(24)); fcp.leftMargin = dp(4);
+                LinearLayout.LayoutParams fcp = new LinearLayout.LayoutParams(dp(22), dp(22)); fcp.leftMargin = dp(4);
                 iconsRow.addView(fcIv, fcp);
-                LinearLayout.LayoutParams fsp = new LinearLayout.LayoutParams(dp(24), dp(24)); fsp.leftMargin = dp(2);
+                LinearLayout.LayoutParams fsp = new LinearLayout.LayoutParams(dp(22), dp(22)); fsp.leftMargin = dp(3);
                 iconsRow.addView(fsIv, fsp);
-                LinearLayout.LayoutParams typ = new LinearLayout.LayoutParams(dp(50), dp(16)); typ.leftMargin = dp(6);
+                LinearLayout.LayoutParams typ = new LinearLayout.LayoutParams(dp(50), dp(16)); typ.leftMargin = dp(5);
                 iconsRow.addView(typeIv, typ);
 
                 mid.addView(iconsRow, irp);
@@ -1307,14 +1461,24 @@ public class ProberActivity extends Activity {
                 outer = (LinearLayout) convert;
             }
 
+            List<ProberRecord> activeList = active();
+            int sp = splitAt();
+            int rankNum = (activeList.size() > sp && pos > sp) ? pos : (pos + 1);
+            boolean inBest = rankNum <= sp;
+
             ProberRecord r = (ProberRecord) getItem(pos);
             int mainCol = r.getMainColor();
             int shCol = r.getShadowColor();
             outer.setBackground(UiTheme.round(ProberActivity.this, (mainCol & 0x00FFFFFF) | 0xEC000000, 18, shCol));
             outer.setElevation(dp(2));
+            outer.setAlpha(inBest ? 1f : 0.86f);
 
             FrameLayout jacketBox = (FrameLayout) outer.findViewWithTag("jacketBox");
-            jacketBox.setBackground(UiTheme.round(ProberActivity.this, shCol, 10, 0));
+            jacketBox.setBackground(UiTheme.round(ProberActivity.this, shCol, 11, 0));
+
+            TextView rankCorner = (TextView) outer.findViewWithTag("rankCorner");
+            rankCorner.setText("#" + rankNum);
+            rankCorner.setTextColor(inBest ? 0xFFFDE68A : 0xFFE2E8F0);
 
             TextView diffBadge = (TextView) outer.findViewWithTag("diffBadge");
             diffBadge.setText(r.diffShortLabel() + " " + r.ds);
@@ -1342,8 +1506,35 @@ public class ProberActivity extends Activity {
             }
 
             ((ImageView) outer.findViewWithTag("rank")).setImageBitmap(Covers.loadAssetCached(ProberActivity.this, r.getRankAsset()));
-            ((ImageView) outer.findViewWithTag("fc")).setImageBitmap(Covers.loadAssetCached(ProberActivity.this, r.getFcAsset()));
-            ((ImageView) outer.findViewWithTag("fs")).setImageBitmap(Covers.loadAssetCached(ProberActivity.this, r.getFsAsset()));
+
+            ImageView fcIv = (ImageView) outer.findViewWithTag("fc");
+            String fcAsset = r.getFcAsset();
+            if (fcAsset != null && !fcAsset.endsWith("_stub.png")) {
+                Bitmap fcBmp = Covers.loadAssetCached(ProberActivity.this, fcAsset);
+                if (fcBmp != null) {
+                    fcIv.setImageBitmap(fcBmp);
+                    fcIv.setVisibility(View.VISIBLE);
+                } else {
+                    fcIv.setVisibility(View.GONE);
+                }
+            } else {
+                fcIv.setVisibility(View.GONE);
+            }
+
+            ImageView fsIv = (ImageView) outer.findViewWithTag("fs");
+            String fsAsset = r.getFsAsset();
+            if (fsAsset != null && !fsAsset.endsWith("_stub.png")) {
+                Bitmap fsBmp = Covers.loadAssetCached(ProberActivity.this, fsAsset);
+                if (fsBmp != null) {
+                    fsIv.setImageBitmap(fsBmp);
+                    fsIv.setVisibility(View.VISIBLE);
+                } else {
+                    fsIv.setVisibility(View.GONE);
+                }
+            } else {
+                fsIv.setVisibility(View.GONE);
+            }
+
             ((ImageView) outer.findViewWithTag("type")).setImageBitmap(Covers.loadAssetCached(ProberActivity.this, r.getTypeAsset()));
 
             return outer;

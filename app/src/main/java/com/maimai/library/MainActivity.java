@@ -25,6 +25,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -47,14 +48,17 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 
 public class MainActivity extends Activity {
 
     static final int BG = 0xFF0E1119, CARD = 0xFF1A2138, LINE = 0xFF2B3554,
             TEXT = 0xFFE8ECF7, MUTED = 0xFF93A0C0, ACCENT = 0xFFFF5FA2, DIM = 0xFF68738F;
-    static final String VERSION_NAME = "1.2.2-pre.4";
+    static final String VERSION_NAME = "1.2.2-pre.5";
     private static final int REQ_BACKUP_EXPORT = 4301;
     private static final int REQ_BACKUP_IMPORT = 4302;
 
@@ -67,6 +71,8 @@ public class MainActivity extends Activity {
     private LinearLayout contentRoot;
     private DynamicBgView mainBgView;
     private boolean builtInDark = false;
+    private int lastBottomInset = 0;
+    private final Map<String, ProberRecord> userRecordMap = new HashMap<>();
     private boolean uiHidden = false;
     private long lastTitleTapMs = 0L;
     private TextView statsView, countView, emptyView;
@@ -150,7 +156,11 @@ public class MainActivity extends Activity {
                     top = insets.getSystemWindowInsetTop();
                     bottom = insets.getSystemWindowInsetBottom();
                 }
+                lastBottomInset = bottom;
                 root.setPadding(baseL, baseT + top, baseR, 0);
+                if (list != null) {
+                    list.setPadding(0, 0, 0, dp(14) + bottom);
+                }
                 return insets;
             }
         });
@@ -217,6 +227,27 @@ public class MainActivity extends Activity {
             return;
         }
         if (mainBgView != null) mainBgView.notifyThemeChanged();
+        refreshWarmRecordsAsync();
+    }
+
+    private void refreshWarmRecordsAsync() {
+        Map<String, ProberRecord> warm = ProberPrefs.getWarmRecordMap();
+        if (warm != null && !warm.isEmpty()) {
+            if (warm.size() != userRecordMap.size()) {
+                userRecordMap.clear();
+                userRecordMap.putAll(warm);
+                if (adapter != null) adapter.notifyDataSetChanged();
+            }
+            return;
+        }
+        ProberPrefs.loadCachedRecordMapAsync(this, new ProberPrefs.RecordMapCallback() {
+            public void onReady(Map<String, ProberRecord> bestByChartKey) {
+                if (isFinishing() || isDestroyed() || bestByChartKey == null || bestByChartKey.isEmpty()) return;
+                userRecordMap.clear();
+                userRecordMap.putAll(bestByChartKey);
+                if (adapter != null) adapter.notifyDataSetChanged();
+            }
+        });
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -580,6 +611,7 @@ public class MainActivity extends Activity {
         });
 
         refilter();
+        refreshWarmRecordsAsync();
 
         DataSourceManager.checkDueOnStartup(this, new DataSourceManager.UpdateCallback() {
             public void onDone(boolean ok, String message) {
@@ -1492,6 +1524,10 @@ public class MainActivity extends Activity {
 
                 FrameLayout coverBox = new FrameLayout(MainActivity.this);
                 coverBox.setBackground(round(0xFF0B0E16, 12, 0));
+                if (Build.VERSION.SDK_INT >= 21) {
+                    coverBox.setClipToOutline(true);
+                    coverBox.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+                }
                 coverBox.setTag("coverBox");
                 LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(66), dp(66));
                 row.addView(coverBox, ilp);
@@ -1514,9 +1550,27 @@ public class MainActivity extends Activity {
                 col.setPadding(dp(11), 0, 0, 0);
                 row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+                LinearLayout titleRow = new LinearLayout(MainActivity.this);
+                titleRow.setOrientation(LinearLayout.HORIZONTAL);
+                titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
                 TextView t = new TextView(MainActivity.this); t.setTag("title");
                 t.setTextColor(UiTheme.ON_SURFACE); t.setTypeface(Typeface.DEFAULT_BOLD); t.setTextSize(15f); t.setMaxLines(2);
-                col.addView(t);
+                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                titleRow.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView scoreBadge = new TextView(MainActivity.this);
+                scoreBadge.setTag("scoreBadge");
+                scoreBadge.setTextSize(9.5f);
+                scoreBadge.setTypeface(Typeface.DEFAULT_BOLD);
+                scoreBadge.setPadding(dp(6), dp(2), dp(6), dp(2));
+                scoreBadge.setSingleLine(true);
+                LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                sblp.leftMargin = dp(6);
+                titleRow.addView(scoreBadge, sblp);
+                col.addView(titleRow);
+
                 TextView a = new TextView(MainActivity.this); a.setTag("artist");
                 a.setTextColor(UiTheme.ON_SURFACE_VARIANT); a.setTextSize(12); a.setMaxLines(1);
                 col.addView(a);
@@ -1535,6 +1589,7 @@ public class MainActivity extends Activity {
             }
             Model.Song s = filtered.get(pos);
             TextView title = (TextView) row.findViewWithTag("title");
+            TextView scoreBadge = (TextView) row.findViewWithTag("scoreBadge");
             TextView artist = (TextView) row.findViewWithTag("artist");
             TextView meta = (TextView) row.findViewWithTag("meta");
             FlowLayout chips = (FlowLayout) row.findViewWithTag("chips");
@@ -1543,6 +1598,27 @@ public class MainActivity extends Activity {
             FrameLayout coverBox = (FrameLayout) row.findViewWithTag("coverBox");
 
             title.setText(s.title);
+            ProberRecord best = findBestRecordForSong(s);
+            if (best != null && best.achievements > 0) {
+                String lbl = compactScoreBadge(best);
+                boolean dark = UiTheme.isCurrentlyDark();
+                scoreBadge.setText(lbl);
+                scoreBadge.setTextColor(best.achievements >= 100.0
+                        ? (dark ? 0xFFFDE68A : 0xFF9A5B00)
+                        : (dark ? 0xFF5BE38A : 0xFF167A3B));
+                scoreBadge.setBackground(round(
+                        best.achievements >= 100.0
+                                ? (dark ? 0x33FDBA4D : 0xFFFFF3C4)
+                                : (dark ? 0x2E22BB5B : 0xFFE7F5E8),
+                        7,
+                        best.achievements >= 100.0
+                                ? (dark ? 0x66FDBA4D : 0x66D97706)
+                                : (dark ? 0x6622BB5B : 0x55167A3B)));
+                scoreBadge.setVisibility(View.VISIBLE);
+            } else {
+                scoreBadge.setVisibility(View.GONE);
+            }
+
             artist.setText(s.artist);
             StringBuilder mb = new StringBuilder();
             mb.append(s.category).append(" · ").append(s.version);
@@ -1576,6 +1652,50 @@ public class MainActivity extends Activity {
             });
             return row;
         }
+    }
+
+    private ProberRecord findBestRecordForSong(Model.Song s) {
+        if (s == null || userRecordMap.isEmpty()) return null;
+        ProberRecord best = null;
+        for (Model.Sheet sh : s.sheets) {
+            if (sh == null || sh.id <= 0) continue;
+            int dIdx = diffIndexOfSheet(sh.diff);
+            if (dIdx < 0) continue;
+            ProberRecord rec = userRecordMap.get(sh.id + ":" + dIdx);
+            if (rec == null) continue;
+            if (best == null || rec.computedRating() > best.computedRating()
+                    || (rec.computedRating() == best.computedRating() && rec.achievements > best.achievements)) {
+                best = rec;
+            }
+        }
+        return best;
+    }
+
+    private static int diffIndexOfSheet(String diff) {
+        if (diff == null) return -1;
+        if ("BASIC".equalsIgnoreCase(diff)) return 0;
+        if ("ADVANCED".equalsIgnoreCase(diff)) return 1;
+        if ("EXPERT".equalsIgnoreCase(diff)) return 2;
+        if ("MASTER".equalsIgnoreCase(diff)) return 3;
+        if ("Re:MASTER".equalsIgnoreCase(diff)) return 4;
+        return -1;
+    }
+
+    private static String compactScoreBadge(ProberRecord rec) {
+        String rk = rec.rate == null ? "" : rec.rate.toUpperCase(Locale.ROOT).replace("P", "+");
+        if (rk.isEmpty()) {
+            double a = rec.achievements;
+            if (a >= 100.5) rk = "SSS+";
+            else if (a >= 100.0) rk = "SSS";
+            else if (a >= 99.5) rk = "SS+";
+            else if (a >= 99.0) rk = "SS";
+            else if (a >= 98.0) rk = "S+";
+            else if (a >= 97.0) rk = "S";
+        }
+        String fc = rec.fc == null ? "" : rec.fc.toUpperCase(Locale.ROOT).replace("P", "+");
+        if (!fc.isEmpty() && !rk.isEmpty()) return rk + " " + fc;
+        if (!rk.isEmpty()) return rk + String.format(Locale.US, " %.1f%%", rec.achievements);
+        return String.format(Locale.US, "%.1f%%", rec.achievements);
     }
 
     static String fmt(double d) {
