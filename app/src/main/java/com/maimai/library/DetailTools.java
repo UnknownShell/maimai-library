@@ -512,6 +512,23 @@ public class DetailTools {
 
     // ---------- 5. Diving-Fish Chart Stats ----------
 
+    public static Map<Integer, List<ChartStat>> getCachedChartStats() {
+        return statsCache;
+    }
+
+    public static ChartStat findChartStat(Map<Integer, List<ChartStat>> map, int dfId, int dIdx, String level) {
+        if (map == null || dfId <= 0 || dIdx < 0) return null;
+        List<ChartStat> list = map.get(dfId);
+        if (list == null || list.isEmpty()) return null;
+        if (dIdx < list.size() && list.get(dIdx) != null) return list.get(dIdx);
+        if (level != null && !level.isEmpty()) {
+            for (ChartStat cs : list) {
+                if (cs != null && level.equals(cs.diff)) return cs;
+            }
+        }
+        return null;
+    }
+
     public static void fetchChartStatsAsync(final Context ctx, final ChartStatsCallback cb) {
         long now = System.currentTimeMillis();
         if (statsCache != null && (now - statsLoadedAt) < STATS_TTL_MS) {
@@ -535,11 +552,17 @@ public class DetailTools {
                         raw = readFileQuiet(cacheFile);
                     }
                 }
-                if (raw == null || raw.isEmpty()) return;
+                if (raw == null || raw.isEmpty()) {
+                    if (cb != null) MAIN.post(new Runnable() { public void run() { cb.onReady(null); } });
+                    return;
+                }
                 try {
                     JSONObject root = new JSONObject(raw);
                     JSONObject charts = root.optJSONObject("charts");
-                    if (charts == null) return;
+                    if (charts == null) {
+                        if (cb != null) MAIN.post(new Runnable() { public void run() { cb.onReady(null); } });
+                        return;
+                    }
                     Map<Integer, List<ChartStat>> parsed = new HashMap<>(2048);
                     Iterator<String> it = charts.keys();
                     while (it.hasNext()) {
@@ -577,7 +600,9 @@ public class DetailTools {
                     if (cb != null) {
                         MAIN.post(new Runnable() { public void run() { cb.onReady(statsCache); } });
                     }
-                } catch (Exception ignore) {}
+                } catch (Exception ignore) {
+                    if (cb != null) MAIN.post(new Runnable() { public void run() { cb.onReady(null); } });
+                }
             }
         });
     }

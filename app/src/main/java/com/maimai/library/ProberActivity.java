@@ -33,6 +33,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** Diving-Fish Prober B35 / B15 list + Best50 image export. */
 public class ProberActivity extends Activity {
@@ -183,6 +184,7 @@ public class ProberActivity extends Activity {
         });
 
         loadRecords();
+        DetailTools.fetchChartStatsAsync(this, null);
     }
 
     private void switchTab(int t) {
@@ -643,8 +645,6 @@ public class ProberActivity extends Activity {
             Toast.makeText(this, "请先等待查分数据加载完成", Toast.LENGTH_SHORT).show();
             return;
         }
-        final int b35Floor = b35.size() >= 35 ? b35.get(34).computedRating() : 0;
-        final int b15Floor = b15.size() >= 15 ? b15.get(14).computedRating() : 0;
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -653,107 +653,105 @@ public class ProberActivity extends Activity {
         LinearLayout segRow = new LinearLayout(this);
         final LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
+        final android.app.Dialog[] dlgRef = new android.app.Dialog[1];
+        final boolean[] statsFinished = new boolean[]{DetailTools.getCachedChartStats() != null};
 
         final Runnable renderBody = new Runnable() {
             public void run() {
                 body.removeAllViews();
                 boolean isNew = (modeRef[0] == 1);
-                int floor = isNew ? b15Floor : b35Floor;
-                List<ProberRecord> activeTop = isNew ? b15 : b35;
-                int limit = isNew ? 15 : 35;
+                Map<Integer, List<DetailTools.ChartStat>> stats = DetailTools.getCachedChartStats();
+
+                List<PushAdviceEngine.RecordItem> b35Items = toRecordItems(b35, stats);
+                List<PushAdviceEngine.RecordItem> b15Items = toRecordItems(b15, stats);
+                List<PushAdviceEngine.RecordItem> poolPlayed = toRecordItems(isNew ? newList : oldList, stats);
+                List<PushAdviceEngine.ChartItem> poolCatalog = buildPoolCatalog(isNew, stats);
+
+                final PushAdviceEngine.AdvicePlan plan = PushAdviceEngine.compute(
+                        isNew, b35Items, b15Items, poolPlayed, poolCatalog, 10, 10);
 
                 TextView sum = new TextView(ProberActivity.this);
-                sum.setText((isNew ? "现行 B15 " : "历史 B35 ") + "地板单曲 Rating：" + floor
-                        + (activeTop.size() < limit ? "（未满 " + limit + " 首，任意合格新成绩即可加分）" : ""));
+                String poolName = isNew ? "现行 B15 " : "历史 B35 ";
+                if (plan.floorRating > 0) {
+                    sum.setText(String.format(Locale.US,
+                            "%s地板单曲 Rating：%d · B50 均值定数 %s\n推荐定数区间：%s ~ %s（吃分新曲 %s ~ %s）",
+                            poolName, plan.floorRating, fmtDs(plan.b50MedianDs),
+                            fmtDs(plan.sweetLowDs), fmtDs(plan.sweetHighDs),
+                            fmtDs(plan.catalogLowDs), fmtDs(plan.catalogHighDs)));
+                } else {
+                    sum.setText(String.format(Locale.US,
+                            "%s当前 %d/%d 首（未满编，任意新曲合格成绩即可加总分）\nB50 均值定数 %s · 推荐定数区间：%s ~ %s",
+                            poolName, plan.poolCount, plan.poolLimit,
+                            fmtDs(plan.b50MedianDs), fmtDs(plan.sweetLowDs), fmtDs(plan.sweetHighDs)));
+                }
                 sum.setTextColor(UiTheme.ON_SURFACE_VARIANT);
                 sum.setTextSize(12f);
+                sum.setLineSpacing(dp(2), 1f);
                 sum.setPadding(0, dp(8), 0, dp(6));
                 body.addView(sum);
 
-                // Target rating quick table (+1 / +3 / +5)
-                LinearLayout matrixCard = new LinearLayout(ProberActivity.this);
-                matrixCard.setOrientation(LinearLayout.VERTICAL);
-                matrixCard.setBackground(UiTheme.glass(ProberActivity.this, 14));
-                matrixCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+                // Target rating quick table (+1 / +2 / +3 / +5)
+                int baseRefRa = plan.floorRating > 0 ? plan.floorRating : plan.b50AvgRating;
+                if (baseRefRa > 0) {
+                    LinearLayout matrixCard = new LinearLayout(ProberActivity.this);
+                    matrixCard.setOrientation(LinearLayout.VERTICAL);
+                    matrixCard.setBackground(UiTheme.glass(ProberActivity.this, 14));
+                    matrixCard.setPadding(dp(12), dp(10), dp(12), dp(10));
 
-                TextView mh = new TextView(ProberActivity.this);
-                mh.setText("吃分目标对照（替换地板所需最低定数）");
-                mh.setTextColor(UiTheme.PRIMARY);
-                mh.setTextSize(12.5f);
-                mh.setTypeface(Typeface.DEFAULT_BOLD);
-                matrixCard.addView(mh);
+                    TextView mh = new TextView(ProberActivity.this);
+                    mh.setText(plan.floorRating > 0
+                            ? "吃分目标对照（替换地板所需最低定数）"
+                            : "参考目标对照（按 B50 均值 Ra " + baseRefRa + " 估算）");
+                    mh.setTextColor(UiTheme.PRIMARY);
+                    mh.setTextSize(12.5f);
+                    mh.setTypeface(Typeface.DEFAULT_BOLD);
+                    matrixCard.addView(mh);
 
-                int[] deltas = {1, 2, 3, 5};
-                for (int d : deltas) {
-                    int targetRa = floor + d;
-                    String dsSsp = minDsForTarget(targetRa, 995000);
-                    String dsSss = minDsForTarget(targetRa, 1000000);
-                    String dsSssp = minDsForTarget(targetRa, 1005000);
-                    TextView rowTv = new TextView(ProberActivity.this);
-                    rowTv.setText(String.format(Locale.US,
-                            "净赚 +%d (目标 Ra %d)：鸟加 %s · 鸟 %s · 99.5%% %s",
-                            d, targetRa, dsSssp, dsSss, dsSsp));
-                    rowTv.setTextColor(UiTheme.ON_SURFACE);
-                    rowTv.setTextSize(11.5f);
-                    rowTv.setPadding(0, dp(4), 0, 0);
-                    matrixCard.addView(rowTv);
-                }
-                body.addView(matrixCard);
-
-                // Personal upgradeable candidates (already played in this pool with <100.5%)
-                final List<ProberRecord> cands = new ArrayList<>();
-                final List<Integer> candGains = new ArrayList<>();
-                for (ProberRecord r : allRecords) {
-                    if (r.title != null && r.title.trim().startsWith("[")) continue;
-                    if (Model.byDfId(r.songId) == null) continue;
-                    if (Model.isCnNew(r.songId) != isNew) continue;
-                    if (r.achievements >= 100.5) continue;
-                    int curRa = r.computedRating();
-                    int base = Math.max(curRa, floor);
-                    int ssspRa = RatingCalc.achievementToRating((int) Math.round(r.ds * 10.0), 1005000);
-                    int gain = ssspRa - base;
-                    if (gain > 0) {
-                        cands.add(r);
+                    int[] deltas = {1, 2, 3, 5};
+                    for (int d : deltas) {
+                        int targetRa = baseRefRa + d;
+                        String dsSsp = minDsForTarget(targetRa, 995000);
+                        String dsSss = minDsForTarget(targetRa, 1000000);
+                        String dsSssp = minDsForTarget(targetRa, 1005000);
+                        TextView rowTv = new TextView(ProberActivity.this);
+                        rowTv.setText(String.format(Locale.US,
+                                "净赚 +%d (Ra %d)：鸟加 %s · 鸟 %s · SS+ %s",
+                                d, targetRa, dsSssp, dsSss, dsSsp));
+                        rowTv.setTextColor(UiTheme.ON_SURFACE);
+                        rowTv.setTextSize(11.5f);
+                        rowTv.setPadding(0, dp(4), 0, 0);
+                        matrixCard.addView(rowTv);
                     }
+                    body.addView(matrixCard);
                 }
-                Collections.sort(cands, new Comparator<ProberRecord>() {
-                    public int compare(ProberRecord a, ProberRecord b) {
-                        int baseA = Math.max(a.computedRating(), modeRef[0] == 1 ? b15Floor : b35Floor);
-                        int baseB = Math.max(b.computedRating(), modeRef[0] == 1 ? b15Floor : b35Floor);
-                        int gainA = RatingCalc.achievementToRating((int) Math.round(a.ds * 10.0), 1005000) - baseA;
-                        int gainB = RatingCalc.achievementToRating((int) Math.round(b.ds * 10.0), 1005000) - baseB;
-                        // Prioritize songs already close to 100.5% (>=99.0%) with good gain
-                        double scoreA = gainA + (a.achievements >= 99.5 ? 6.0 : (a.achievements >= 99.0 ? 3.0 : 0.0));
-                        double scoreB = gainB + (b.achievements >= 99.5 ? 6.0 : (b.achievements >= 99.0 ? 3.0 : 0.0));
-                        return Double.compare(scoreB, scoreA);
-                    }
-                });
 
+                // Section 1: Played recommendations (B50-near + genuinely high-scored high-ds)
                 TextView ch = new TextView(ProberActivity.this);
-                ch.setText("已游玩高收益推分曲（鸟加可涨分 Top " + Math.min(12, cands.size()) + "）");
+                ch.setText("已游玩推分建议（B50 附近 / 高分高定数 Top " + plan.playedList.size() + "）");
                 ch.setTextColor(UiTheme.PRIMARY);
                 ch.setTextSize(12.5f);
                 ch.setTypeface(Typeface.DEFAULT_BOLD);
-                ch.setPadding(0, dp(10), 0, dp(4));
+                ch.setPadding(0, dp(10), 0, dp(2));
                 body.addView(ch);
 
-                if (cands.isEmpty()) {
+                TextView chSub = new TextView(ProberActivity.this);
+                chSub.setText("仅保留符合当前 B50 定数段或已打出高分的高定数曲，过滤低达成率盲目推荐");
+                chSub.setTextColor(UiTheme.ON_SURFACE_VARIANT);
+                chSub.setTextSize(11f);
+                chSub.setPadding(0, 0, 0, dp(6));
+                body.addView(chSub);
+
+                if (plan.playedList.isEmpty()) {
                     TextView emp = new TextView(ProberActivity.this);
-                    emp.setText("当前分区暂无可再通过已有成绩提升的谱面，可尝试新曲！");
+                    emp.setText("当前分区暂无符合实际的高性价比已游玩推分曲，可参考下方 B50 附近新曲！");
                     emp.setTextColor(UiTheme.ON_SURFACE_VARIANT);
                     emp.setTextSize(12f);
+                    emp.setPadding(0, dp(2), 0, dp(6));
                     body.addView(emp);
                 } else {
-                    int show = Math.min(12, cands.size());
-                    for (int i = 0; i < show; i++) {
-                        final ProberRecord r = cands.get(i);
-                        int lx10 = (int) Math.round(r.ds * 10.0);
-                        int curRa = r.computedRating();
-                        int base = Math.max(curRa, floor);
-                        int sssRa = RatingCalc.achievementToRating(lx10, 1000000);
-                        int ssspRa = RatingCalc.achievementToRating(lx10, 1005000);
-                        int gainSss = Math.max(0, sssRa - base);
-                        int gainSssp = ssspRa - base;
+                    for (int i = 0; i < plan.playedList.size(); i++) {
+                        final PushAdviceEngine.PlayedAdvice pa = plan.playedList.get(i);
+                        final PushAdviceEngine.RecordItem r = pa.record;
 
                         LinearLayout row = new LinearLayout(ProberActivity.this);
                         row.setOrientation(LinearLayout.VERTICAL);
@@ -763,31 +761,162 @@ public class ProberActivity extends Activity {
                                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                         if (i > 0) rlp.topMargin = dp(6);
 
+                        LinearLayout topLine = new LinearLayout(ProberActivity.this);
+                        topLine.setOrientation(LinearLayout.HORIZONTAL);
+                        topLine.setGravity(Gravity.CENTER_VERTICAL);
+
                         TextView tTv = new TextView(ProberActivity.this);
-                        tTv.setText(r.diffShortLabel() + " " + r.ds + " · " + r.title);
+                        tTv.setText(r.diffLabel + " " + fmtDs(r.ds) + " · " + r.title);
                         tTv.setTextColor(UiTheme.ON_SURFACE);
                         tTv.setTextSize(12.5f);
                         tTv.setTypeface(Typeface.DEFAULT_BOLD);
                         tTv.setMaxLines(1);
                         tTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                        row.addView(tTv);
+                        topLine.addView(tTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                        TextView badge = new TextView(ProberActivity.this);
+                        if (pa.highScoreHighDs) {
+                            badge.setText("高分高定数");
+                            badge.setTextColor(UiTheme.ON_TERTIARY_CONTAINER);
+                            badge.setBackground(UiTheme.round(ProberActivity.this, UiTheme.TERTIARY_CONTAINER, 8, 0));
+                        } else {
+                            badge.setText("距" + PushAdviceEngine.milestoneShortName(pa.firstTargetX10000)
+                                    + " " + fmtGapPct(pa.firstGapPct));
+                            badge.setTextColor(UiTheme.ON_PRIMARY_CONTAINER);
+                            badge.setBackground(UiTheme.primaryContainerBg(ProberActivity.this, 8));
+                        }
+                        badge.setTextSize(10f);
+                        badge.setTypeface(Typeface.DEFAULT_BOLD);
+                        badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+                        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        blp.leftMargin = dp(6);
+                        topLine.addView(badge, blp);
+                        row.addView(topLine);
 
                         TextView dTv = new TextView(ProberActivity.this);
-                        dTv.setText(String.format(Locale.US,
-                                "当前 %.4f%% (Ra %d) → 鸟+%d / 鸟加+%d",
-                                r.achievements, curRa, gainSss, gainSssp));
+                        dTv.setText(formatPlayedAdviceLine(pa));
                         dTv.setTextColor(UiTheme.PRIMARY);
                         dTv.setTextSize(11.5f);
+                        dTv.setPadding(0, dp(3), 0, 0);
                         row.addView(dTv);
+
+                        if (r.fitDiff > 0 || r.globalAvg > 0) {
+                            TextView mTv = new TextView(ProberActivity.this);
+                            mTv.setText(formatStatsSubline(r.ds, r.fitDiff, r.globalAvg, -1.0));
+                            mTv.setTextColor(UiTheme.ON_SURFACE_VARIANT);
+                            mTv.setTextSize(10.5f);
+                            mTv.setPadding(0, dp(2), 0, 0);
+                            row.addView(mTv);
+                        }
 
                         row.setOnClickListener(new View.OnClickListener() {
                             public void onClick(View v) {
-                                Model.Song s = Model.byDfId(r.songId);
-                                if (s != null) {
-                                    Intent it = new Intent(ProberActivity.this, DetailActivity.class);
-                                    it.putExtra("songId", s.id);
-                                    startActivity(it);
-                                }
+                                openSongDetail(r.songKey, r.songId, r.title);
+                            }
+                        });
+                        body.addView(row, rlp);
+                    }
+                }
+
+                // Section 2: Unplayed / unpushed B50-near catalog recommendations
+                TextView nh = new TextView(ProberActivity.this);
+                nh.setText("B50 附近吃分新曲推荐（未出分 / 待补全 Top " + plan.catalogList.size() + "）");
+                nh.setTextColor(UiTheme.PRIMARY);
+                nh.setTextSize(12.5f);
+                nh.setTypeface(Typeface.DEFAULT_BOLD);
+                nh.setPadding(0, dp(12), 0, dp(2));
+                body.addView(nh);
+
+                TextView nhSub = new TextView(ProberActivity.this);
+                nhSub.setText(stats != null
+                        ? "已结合水鱼全服拟合定数，优先推荐同定数内更容易吃分的曲目"
+                        : (statsFinished[0]
+                            ? "定数区间 " + fmtDs(plan.catalogLowDs) + " ~ " + fmtDs(plan.catalogHighDs) + "（离线模式）"
+                            : "定数区间 " + fmtDs(plan.catalogLowDs) + " ~ " + fmtDs(plan.catalogHighDs) + "（正在加载全服拟合定数...）"));
+                nhSub.setTextColor(UiTheme.ON_SURFACE_VARIANT);
+                nhSub.setTextSize(11f);
+                nhSub.setPadding(0, 0, 0, dp(6));
+                body.addView(nhSub);
+
+                if (plan.catalogList.isEmpty()) {
+                    TextView emp2 = new TextView(ProberActivity.this);
+                    emp2.setText("当前定数区间暂无更多待补全曲目");
+                    emp2.setTextColor(UiTheme.ON_SURFACE_VARIANT);
+                    emp2.setTextSize(12f);
+                    body.addView(emp2);
+                } else {
+                    for (int i = 0; i < plan.catalogList.size(); i++) {
+                        final PushAdviceEngine.CatalogAdvice ca = plan.catalogList.get(i);
+                        final PushAdviceEngine.ChartItem chItem = ca.chart;
+
+                        LinearLayout row = new LinearLayout(ProberActivity.this);
+                        row.setOrientation(LinearLayout.VERTICAL);
+                        row.setBackground(UiTheme.glass(ProberActivity.this, 12));
+                        row.setPadding(dp(10), dp(8), dp(10), dp(8));
+                        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        if (i > 0) rlp.topMargin = dp(6);
+
+                        LinearLayout topLine = new LinearLayout(ProberActivity.this);
+                        topLine.setOrientation(LinearLayout.HORIZONTAL);
+                        topLine.setGravity(Gravity.CENTER_VERTICAL);
+
+                        TextView tTv = new TextView(ProberActivity.this);
+                        tTv.setText(chItem.diffLabel + " " + fmtDs(chItem.ds) + " · " + chItem.title);
+                        tTv.setTextColor(UiTheme.ON_SURFACE);
+                        tTv.setTextSize(12.5f);
+                        tTv.setTypeface(Typeface.DEFAULT_BOLD);
+                        tTv.setMaxLines(1);
+                        tTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                        topLine.addView(tTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                        TextView badge = new TextView(ProberActivity.this);
+                        if (chItem.fitDiff > 0 && chItem.ds - chItem.fitDiff >= 0.15) {
+                            badge.setText(String.format(Locale.US, "拟合 %.2f 偏易", chItem.fitDiff));
+                            badge.setTextColor(UiTheme.ON_PRIMARY_CONTAINER);
+                            badge.setBackground(UiTheme.primaryContainerBg(ProberActivity.this, 8));
+                        } else if (chItem.fitDiff > 0) {
+                            badge.setText(String.format(Locale.US, "拟合 %.2f", chItem.fitDiff));
+                            badge.setTextColor(UiTheme.ON_SURFACE_VARIANT);
+                            badge.setBackground(UiTheme.chipBg(ProberActivity.this, false));
+                        } else if (ca.prevAchievements >= 0) {
+                            badge.setText(String.format(Locale.US, "曾打 %.1f%%", ca.prevAchievements));
+                            badge.setTextColor(UiTheme.ON_SURFACE_VARIANT);
+                            badge.setBackground(UiTheme.chipBg(ProberActivity.this, false));
+                        } else {
+                            badge.setText("未游玩");
+                            badge.setTextColor(UiTheme.ON_SURFACE_VARIANT);
+                            badge.setBackground(UiTheme.chipBg(ProberActivity.this, false));
+                        }
+                        badge.setTextSize(10f);
+                        badge.setTypeface(Typeface.DEFAULT_BOLD);
+                        badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+                        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        blp.leftMargin = dp(6);
+                        topLine.addView(badge, blp);
+                        row.addView(topLine);
+
+                        TextView dTv = new TextView(ProberActivity.this);
+                        dTv.setText(formatCatalogAdviceLine(plan.floorRating, ca));
+                        dTv.setTextColor(UiTheme.PRIMARY);
+                        dTv.setTextSize(11.5f);
+                        dTv.setPadding(0, dp(3), 0, 0);
+                        row.addView(dTv);
+
+                        if (chItem.fitDiff > 0 || chItem.globalAvg > 0 || chItem.sssRate >= 0) {
+                            TextView mTv = new TextView(ProberActivity.this);
+                            mTv.setText(formatStatsSubline(chItem.ds, chItem.fitDiff, chItem.globalAvg, chItem.sssRate));
+                            mTv.setTextColor(UiTheme.ON_SURFACE_VARIANT);
+                            mTv.setTextSize(10.5f);
+                            mTv.setPadding(0, dp(2), 0, 0);
+                            row.addView(mTv);
+                        }
+
+                        row.setOnClickListener(new View.OnClickListener() {
+                            public void onClick(View v) {
+                                openSongDetail(chItem.songKey, chItem.songId, chItem.title);
                             }
                         });
                         body.addView(row, rlp);
@@ -803,7 +932,230 @@ public class ProberActivity extends Activity {
         root.addView(segRow);
         root.addView(body);
         renderBody.run();
-        UiTheme.showGlassDialog(this, "推分建议计算", root, "关闭", null, null);
+        dlgRef[0] = UiTheme.showGlassDialog(this, "推分建议计算", root, "关闭", null, null);
+
+        if (DetailTools.getCachedChartStats() == null) {
+            DetailTools.fetchChartStatsAsync(this, new DetailTools.ChartStatsCallback() {
+                public void onReady(Map<Integer, List<DetailTools.ChartStat>> map) {
+                    statsFinished[0] = true;
+                    if (!isFinishing() && !isDestroyed()
+                            && dlgRef[0] != null && dlgRef[0].isShowing()) {
+                        renderBody.run();
+                    }
+                }
+            });
+        }
+    }
+
+    private void openSongDetail(String songKey, int dfId, String title) {
+        Model.Song s = (songKey != null && !songKey.isEmpty()) ? Model.byId(songKey) : null;
+        if (s == null && dfId > 0) s = Model.byDfId(dfId);
+        if (s == null) s = Model.findByUnionSong(dfId, title);
+        if (s != null) {
+            Intent it = new Intent(ProberActivity.this, DetailActivity.class);
+            it.putExtra("songId", s.id);
+            startActivity(it);
+        }
+    }
+
+    private List<PushAdviceEngine.RecordItem> toRecordItems(
+            List<ProberRecord> src,
+            Map<Integer, List<DetailTools.ChartStat>> stats) {
+        List<PushAdviceEngine.RecordItem> out = new ArrayList<>();
+        if (src == null) return out;
+        for (ProberRecord r : src) {
+            if (r == null || r.songId >= 100000 || r.levelIndex < 0 || r.levelIndex > 4) continue;
+            if (r.title != null && r.title.trim().startsWith("[")) continue;
+            Model.Song s = Model.byDfId(r.songId);
+            if (s == null) s = Model.findByUnionSong(r.songId, r.title);
+            double ds = resolveRecordDs(r, s);
+            if (ds <= 0) continue;
+
+            PushAdviceEngine.RecordItem item = new PushAdviceEngine.RecordItem();
+            item.songId = r.songId;
+            item.songKey = (s != null && s.id != null) ? s.id : "";
+            item.title = r.title;
+            item.type = r.type;
+            item.levelIndex = r.levelIndex;
+            item.diffLabel = r.diffShortLabel();
+            item.ds = ds;
+            item.achievements = r.achievements;
+            item.rating = RatingCalc.achievementToRating(
+                    (int) Math.round(ds * 10.0),
+                    (int) Math.round(r.achievements * 10000.0));
+            DetailTools.ChartStat cs = DetailTools.findChartStat(stats, r.songId, r.levelIndex, r.level);
+            if (cs != null) {
+                item.fitDiff = cs.hasFitDiff ? cs.fitDiff : 0.0;
+                item.globalAvg = cs.avg;
+                item.statCnt = cs.cnt;
+            }
+            out.add(item);
+        }
+        return out;
+    }
+
+    private List<PushAdviceEngine.ChartItem> buildPoolCatalog(
+            boolean isNew,
+            Map<Integer, List<DetailTools.ChartStat>> stats) {
+        List<PushAdviceEngine.ChartItem> out = new ArrayList<>();
+        for (Model.Song s : Model.SONGS) {
+            if (s == null || "宴会場".equals(s.category)) continue;
+            for (Model.Sheet sh : s.sheets) {
+                if (sh == null || sh.id <= 0 || sh.id >= 100000) continue;
+                if ("宴".equals(sh.type) || "BUDDY".equals(sh.type)) continue;
+                int dIdx = diffIndexOf(sh.diff);
+                if (dIdx < 0 || dIdx > 4) continue;
+                if (!isChartAvailableInCn(sh)) continue;
+                if (Model.isCnNew(sh.id) != isNew) continue;
+                double ds = (sh.hasInternal && sh.internal > 0)
+                        ? sh.internal
+                        : Model.getLxnsChartDs(sh.id, dIdx);
+                if (ds <= 0) continue;
+
+                PushAdviceEngine.ChartItem ci = new PushAdviceEngine.ChartItem();
+                ci.songId = sh.id;
+                ci.songKey = s.id != null ? s.id : "";
+                ci.title = s.title != null ? s.title : "";
+                ci.type = sh.type != null ? sh.type : "";
+                ci.levelIndex = dIdx;
+                ci.diffLabel = diffLabelOf(dIdx);
+                ci.ds = ds;
+                DetailTools.ChartStat cs = DetailTools.findChartStat(stats, sh.id, dIdx, sh.level);
+                if (cs != null) {
+                    ci.fitDiff = cs.hasFitDiff ? cs.fitDiff : 0.0;
+                    ci.globalAvg = cs.avg;
+                    ci.statCnt = cs.cnt;
+                    int totalDist = 0;
+                    for (int v : cs.dist) totalDist += v;
+                    if (totalDist > 0) {
+                        ci.sssRate = (cs.dist[12] + cs.dist[13]) / (double) totalDist;
+                    }
+                }
+                out.add(ci);
+            }
+        }
+        return out;
+    }
+
+    private static double resolveRecordDs(ProberRecord r, Model.Song s) {
+        if (r.ds > 0) return r.ds;
+        if (s != null) {
+            boolean wantDx = "DX".equalsIgnoreCase(r.type);
+            for (Model.Sheet sh : s.sheets) {
+                if (diffIndexOf(sh.diff) != r.levelIndex) continue;
+                boolean isDxSh = "DX".equalsIgnoreCase(sh.type);
+                boolean isStdSh = "STD".equalsIgnoreCase(sh.type) || "SD".equalsIgnoreCase(sh.type);
+                if ((wantDx && isDxSh) || (!wantDx && isStdSh) || sh.id == r.songId) {
+                    if (sh.hasInternal && sh.internal > 0) return sh.internal;
+                }
+            }
+        }
+        return Model.getLxnsChartDs(r.songId, r.levelIndex);
+    }
+
+    private static boolean isChartAvailableInCn(Model.Sheet sh) {
+        if (Model.hasCnDatabase()) return Model.isChartInCn(sh.id);
+        if (Model.cnFromStrict(sh.id) != null) return true;
+        if (sh.servers != null && !sh.servers.isEmpty()) {
+            for (String sv : sh.servers) {
+                if (sv != null && ("cn".equalsIgnoreCase(sv) || sv.contains("中国版"))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private static int diffIndexOf(String diff) {
+        if (diff == null) return -1;
+        if ("BASIC".equalsIgnoreCase(diff)) return 0;
+        if ("ADVANCED".equalsIgnoreCase(diff)) return 1;
+        if ("EXPERT".equalsIgnoreCase(diff)) return 2;
+        if ("MASTER".equalsIgnoreCase(diff)) return 3;
+        if ("Re:MASTER".equalsIgnoreCase(diff)) return 4;
+        return -1;
+    }
+
+    private static String diffLabelOf(int idx) {
+        switch (idx) {
+            case 0: return "BASIC";
+            case 1: return "ADVANCED";
+            case 2: return "EXPERT";
+            case 3: return "MASTER";
+            default: return "Re:MASTER";
+        }
+    }
+
+    private static String fmtDs(double ds) {
+        return String.format(Locale.US, "%.1f", ds);
+    }
+
+    private static String fmtGapPct(double gap) {
+        if (gap <= 0) return "0.00%";
+        if (gap < 0.01) return String.format(Locale.US, "%.4f%%", gap);
+        return String.format(Locale.US, "%.2f%%", gap);
+    }
+
+    private static String formatPlayedAdviceLine(PushAdviceEngine.PlayedAdvice pa) {
+        PushAdviceEngine.RecordItem r = pa.record;
+        String head = String.format(Locale.US, "当前 %.4f%% (Ra %d) → ", r.achievements, r.rating);
+        if (r.achievements >= 100.0) {
+            return head + String.format(Locale.US, "鸟加 +%d (Ra %d · 差%s)",
+                    pa.ssspGain, pa.ssspRating, fmtGapPct(Math.max(0.0, 100.5 - r.achievements)));
+        }
+        if (pa.firstTargetX10000 < 1000000) {
+            String firstLbl = PushAdviceEngine.milestoneShortName(pa.firstTargetX10000) + "+" + pa.firstGain;
+            if (pa.sssGain > pa.firstGain) {
+                return head + firstLbl + String.format(Locale.US, " / 鸟+%d / 鸟加+%d", pa.sssGain, pa.ssspGain);
+            }
+            return head + firstLbl + String.format(Locale.US, " / 鸟加+%d", pa.ssspGain);
+        }
+        if (pa.sssGain > 0) {
+            return head + String.format(Locale.US, "鸟+%d (%d) / 鸟加+%d (%d)",
+                    pa.sssGain, pa.sssRating, pa.ssspGain, pa.ssspRating);
+        }
+        return head + String.format(Locale.US, "鸟加 +%d (目标 Ra %d · 差%s)",
+                pa.ssspGain, pa.ssspRating, fmtGapPct(Math.max(0.0, 100.5 - r.achievements)));
+    }
+
+    private static String formatCatalogAdviceLine(int floorRating, PushAdviceEngine.CatalogAdvice ca) {
+        String prefix = ca.prevAchievements < 0
+                ? "未游玩"
+                : String.format(Locale.US, "当前 %.2f%%", ca.prevAchievements);
+        if (floorRating <= 0) {
+            return prefix + String.format(Locale.US, " · 鸟 Ra %d / 鸟加 Ra %d（空位加分）",
+                    ca.sssRating, ca.ssspRating);
+        }
+        if (ca.sssGain > 0) {
+            return prefix + String.format(Locale.US, " · 鸟+%d (%d) / 鸟加+%d (%d)",
+                    ca.sssGain, ca.sssRating, ca.ssspGain, ca.ssspRating);
+        }
+        return prefix + String.format(Locale.US, " · 鸟加 +%d (目标 Ra %d)",
+                ca.ssspGain, ca.ssspRating);
+    }
+
+    private static String formatStatsSubline(double ds, double fitDiff, double globalAvg, double sssRate) {
+        StringBuilder sb = new StringBuilder();
+        if (fitDiff > 0) {
+            double delta = fitDiff - ds;
+            if (delta <= -0.15) {
+                sb.append(String.format(Locale.US, "拟合 %.2f (%.2f 偏易)", fitDiff, delta));
+            } else if (delta >= 0.15) {
+                sb.append(String.format(Locale.US, "拟合 %.2f (+%.2f 偏难)", fitDiff, delta));
+            } else {
+                sb.append(String.format(Locale.US, "拟合 %.2f", fitDiff));
+            }
+        }
+        if (globalAvg > 0) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(String.format(Locale.US, "全服均分 %.2f%%", globalAvg));
+        }
+        if (sssRate >= 0) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(String.format(Locale.US, "鸟率 %.1f%%", sssRate * 100.0));
+        }
+        return sb.toString();
     }
 
     private static String minDsForTarget(int targetRa, int achiX10000) {
