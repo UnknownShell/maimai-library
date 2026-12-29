@@ -221,6 +221,7 @@ public class VersionCheckActivity extends Activity {
         tileSize = (screenW - dp(6) * (cols - 1)) / cols;
 
         listView = new ListView(this);
+        listView.setVerticalScrollBarEnabled(false);
         listView.setDivider(null);
         listView.setDividerHeight(0);
         listView.setSelector(android.R.color.transparent);
@@ -323,6 +324,7 @@ public class VersionCheckActivity extends Activity {
         }
 
         ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
         sv.addView(listCol);
         LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,

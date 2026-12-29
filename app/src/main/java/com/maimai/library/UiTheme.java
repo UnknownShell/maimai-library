@@ -330,8 +330,11 @@ public class UiTheme {
                 public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                     int top, bottom;
                     if (Build.VERSION.SDK_INT >= 30) {
-                        android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars());
-                        top = i.top; bottom = i.bottom;
+                        top = insets.getInsets(WindowInsets.Type.systemBars()).top;
+                        bottom = insets.getInsets(WindowInsets.Type.tappableElement()).bottom;
+                    } else if (Build.VERSION.SDK_INT == 29) {
+                        top = insets.getSystemWindowInsetTop();
+                        bottom = insets.getTappableElementInsets().bottom;
                     } else {
                         top = insets.getSystemWindowInsetTop();
                         bottom = insets.getSystemWindowInsetBottom();
@@ -445,6 +448,7 @@ public class UiTheme {
 
         if (bodyView != null) {
             ScrollView sv = new ScrollView(act);
+            sv.setVerticalScrollBarEnabled(false);
             sv.addView(bodyView);
             LinearLayout.LayoutParams bvlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);

@@ -92,6 +92,7 @@ public class FinaleToDxActivity extends Activity {
         shell = new UiTheme.PageShell(this, "DX分数转换", "FiNALE 旧框成绩 → DX 达成率");
 
         ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, dp(10), 0, dp(24));

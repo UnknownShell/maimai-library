@@ -44,6 +44,7 @@ public class LoginActivity extends Activity {
         shell = new UiTheme.PageShell(this, "登录水鱼查分器", "diving-fish.com 账号登录");
 
         ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0, dp(16), 0, dp(24));

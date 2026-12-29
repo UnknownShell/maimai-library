@@ -554,6 +554,7 @@ public class MainActivity extends Activity {
         root.addView(metaRow, clp);
 
         list = new ListView(this);
+        list.setVerticalScrollBarEnabled(false);
         list.setDivider(null);
         list.setDividerHeight(dp(8));
         list.setClipToPadding(false);
@@ -1341,6 +1342,7 @@ public class MainActivity extends Activity {
             }
         }
         ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
         sv.addView(listCol);
         panel.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 items.length > 10 ? Math.round(getResources().getDisplayMetrics().heightPixels * 0.54f)

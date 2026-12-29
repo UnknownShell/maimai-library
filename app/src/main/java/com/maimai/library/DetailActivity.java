@@ -1126,18 +1126,6 @@ public class DetailActivity extends Activity {
             wb.addView(toolGrid, tglp);
         }
 
-        if (currentTypeSheets().size() > 1) {
-            TextView swipeHint = new TextView(this);
-            swipeHint.setText("‹ 左右滑动卡片切换难度 ›");
-            swipeHint.setTextColor(UiTheme.MUTED_TEXT);
-            swipeHint.setTextSize(10f);
-            swipeHint.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams shlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            shlp.topMargin = dp(8);
-            wb.addView(swipeHint, shlp);
-        }
-
         workbenchHost.addView(wb);
 
         // Update Multiver collapsible card for current sheet

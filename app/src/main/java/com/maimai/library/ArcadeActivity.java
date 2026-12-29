@@ -342,6 +342,7 @@ public class ArcadeActivity extends Activity {
         shell.root.addView(metaRow, mlp);
 
         listView = new ListView(this);
+        listView.setVerticalScrollBarEnabled(false);
         listView.setDivider(null);
         listView.setDividerHeight(dp(8));
         listView.setClipToPadding(false);

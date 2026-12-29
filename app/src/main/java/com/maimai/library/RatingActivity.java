@@ -61,9 +61,12 @@ public class RatingActivity extends Activity implements
     private TextView logDialogTextView;
 
     private final int[] ratingModeRef = new int[]{0}; // 0=maimai, 1=chunithm
+    private LinearLayout modeSegBar;
     private LinearLayout maimaiContainer, chuniContainer;
     private UiTheme.PageShell shell;
     private ScrollView mainScroll;
+    private float swipeDownX = 0f, swipeDownY = 0f;
+    private boolean swipeTracking = false;
     private EditText targetRatingEdit, inputSongLevel, inputSongAchievement;
     private TextView outputSingleRating;
     private LinearLayout ratingResultContainer;
@@ -75,13 +78,71 @@ public class RatingActivity extends Activity implements
         super.onBackPressed();
     }
 
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (mainScroll != null && ev != null) {
+            int action = ev.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                android.graphics.Rect rect = new android.graphics.Rect();
+                boolean inScroll = mainScroll.getGlobalVisibleRect(rect)
+                        && rect.contains((int) ev.getRawX(), (int) ev.getRawY());
+                View focused = getCurrentFocus();
+                boolean onEdit = false;
+                if (focused instanceof EditText) {
+                    android.graphics.Rect er = new android.graphics.Rect();
+                    if (focused.getGlobalVisibleRect(er)
+                            && er.contains((int) ev.getRawX(), (int) ev.getRawY())) {
+                        onEdit = true;
+                    }
+                }
+                swipeTracking = inScroll && !onEdit;
+                swipeDownX = ev.getRawX();
+                swipeDownY = ev.getRawY();
+            } else if (action == android.view.MotionEvent.ACTION_UP && swipeTracking) {
+                swipeTracking = false;
+                float dx = ev.getRawX() - swipeDownX;
+                float dy = ev.getRawY() - swipeDownY;
+                if (Math.abs(dx) > dp(64) && Math.abs(dx) > Math.abs(dy) * 1.8f) {
+                    int next = dx < 0 ? 1 : 0;
+                    if (next != ratingModeRef[0]) {
+                        android.view.MotionEvent cancelEv = android.view.MotionEvent.obtain(ev);
+                        cancelEv.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancelEv);
+                        cancelEv.recycle();
+                        ratingModeRef[0] = next;
+                        applyRatingMode(next);
+                        renderModeSegBar();
+                        return true;
+                    }
+                }
+            } else if (action == android.view.MotionEvent.ACTION_CANCEL) {
+                swipeTracking = false;
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    private void applyRatingMode(int idx) {
+        if (maimaiContainer != null) maimaiContainer.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+        if (chuniContainer != null) chuniContainer.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+        if (mainScroll != null) mainScroll.scrollTo(0, 0);
+    }
+
+    private void renderModeSegBar() {
+        if (modeSegBar == null) return;
+        UiTheme.buildSegmentedBar(this, modeSegBar,
+                new String[]{"舞萌 DX", "中二节奏 (落雪传分)"}, ratingModeRef,
+                new UiTheme.OnSegmentSelected() {
+                    public void onSelect(int idx) { applyRatingMode(idx); }
+                });
+    }
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Model.ensureLoaded(this);
 
         shell = new UiTheme.PageShell(this, "Rating相关", "舞萌 DX 查分计算 · 中二节奏 落雪传分");
 
-        LinearLayout modeSegBar = new LinearLayout(this);
+        modeSegBar = new LinearLayout(this);
         LinearLayout.LayoutParams mslp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mslp.topMargin = dp(10);
@@ -89,6 +150,7 @@ public class RatingActivity extends Activity implements
         shell.root.addView(modeSegBar, mslp);
 
         mainScroll = new ScrollView(this);
+        mainScroll.setVerticalScrollBarEnabled(false);
         mainScroll.setClipToPadding(false);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -113,15 +175,7 @@ public class RatingActivity extends Activity implements
         shell.root.addView(mainScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(shell.frame);
 
-        UiTheme.buildSegmentedBar(this, modeSegBar,
-                new String[]{"舞萌 DX", "中二节奏 (落雪传分)"}, ratingModeRef,
-                new UiTheme.OnSegmentSelected() {
-                    public void onSelect(int idx) {
-                        maimaiContainer.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
-                        chuniContainer.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
-                        if (mainScroll != null) mainScroll.scrollTo(0, 0);
-                    }
-                });
+        renderModeSegBar();
 
         CrawlerCaller.setListener(this);
         LocalVpnService.addOnStatusChangedListener(this);
@@ -1127,6 +1181,7 @@ public class RatingActivity extends Activity implements
 
     private void showLogDialog() {
         ScrollView logScroll = new ScrollView(this);
+        logScroll.setVerticalScrollBarEnabled(false);
         logDialogTextView = new TextView(this);
         logDialogTextView.setText(proxyLogBuf.length() == 0 ? "暂无日志（点击「开启代理」后将在此实时显示状态）" : proxyLogBuf.toString());
         logDialogTextView.setTextColor(UiTheme.ON_SURFACE);

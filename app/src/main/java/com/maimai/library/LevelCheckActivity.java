@@ -200,6 +200,7 @@ public class LevelCheckActivity extends Activity {
         tileSize = (screenW - dp(6) * (cols - 1)) / cols;
 
         listView = new ListView(this);
+        listView.setVerticalScrollBarEnabled(false);
         listView.setDivider(null);
         listView.setDividerHeight(0);
         listView.setSelector(android.R.color.transparent);
