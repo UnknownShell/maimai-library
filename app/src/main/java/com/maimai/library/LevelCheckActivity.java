@@ -195,7 +195,7 @@ public class LevelCheckActivity extends Activity {
         sumFsd = makeStatCol(sumCard, "FSD");
         shell.root.addView(sumCard, sclp);
 
-        int screenW = getResources().getDisplayMetrics().widthPixels - dp(28);
+        int screenW = getResources().getDisplayMetrics().widthPixels - dp(16) * 2;
         cols = Math.max(4, screenW / dp(74));
         tileSize = (screenW - dp(6) * (cols - 1)) / cols;
 
@@ -427,6 +427,7 @@ public class LevelCheckActivity extends Activity {
             } else {
                 row = new LinearLayout(LevelCheckActivity.this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_HORIZONTAL);
                 row.setPadding(0, 0, 0, dp(6));
                 holders = new TileHolder[cols];
                 Bitmap dxBmp = Covers.loadAssetCached(LevelCheckActivity.this, "prober/ic_deluxe.png");
