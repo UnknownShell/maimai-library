@@ -987,11 +987,12 @@ public class DetailActivity extends Activity {
             rslp.topMargin = dp(9);
 
             for (int i = 0; i < achis.length; i++) {
-                int ra = RatingCalc.achievementToRating(lx10, achis[i]);
                 boolean isCur = (i == curTierIdx);
                 boolean isTarget = (i == targetTierIdx);
                 boolean isDone = (curTierIdx >= 0 && i < curTierIdx);
                 boolean hi = (i >= 3);
+                int ra = RatingCalc.achievementToRating(lx10, achis[i])
+                        + (isCur && myRec != null && myRec.isAp() ? 1 : 0);
 
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
@@ -1028,8 +1029,10 @@ public class DetailActivity extends Activity {
 
                 TextView t2 = new TextView(this);
                 t2.setText(String.valueOf(ra));
-                t2.setTextSize(12f);
+                t2.setGravity(Gravity.CENTER);
+                t2.setTextSize(12.5f);
                 t2.setTypeface(Typeface.DEFAULT_BOLD);
+                if (Build.VERSION.SDK_INT >= 21) t2.setFontFeatureSettings("tnum");
                 t2.setTextColor(isCur ? 0xFFFFFFFF
                         : (isTarget ? (darkStrip ? 0xFFFEF3C7 : 0xFF6B3E00)
                         : (hi ? UiTheme.ON_PRIMARY_CONTAINER : UiTheme.ON_SURFACE)));
@@ -1237,6 +1240,7 @@ public class DetailActivity extends Activity {
 
             TextView kTv = new TextView(this);
             kTv.setText(names[i]);
+            kTv.setGravity(Gravity.CENTER);
             kTv.setTextSize(9.5f);
             kTv.setTypeface(Typeface.DEFAULT_BOLD);
             kTv.setTextColor(labelCols[i]);
@@ -1244,8 +1248,10 @@ public class DetailActivity extends Activity {
 
             TextView vTv = new TextView(this);
             vTv.setText(String.valueOf(notes[i]));
-            vTv.setTextSize(12.5f);
+            vTv.setGravity(Gravity.CENTER);
+            vTv.setTextSize(13f);
             vTv.setTypeface(Typeface.DEFAULT_BOLD);
+            if (Build.VERSION.SDK_INT >= 21) vTv.setFontFeatureSettings("tnum");
             vTv.setTextColor(UiTheme.ON_SURFACE);
             cell.addView(vTv);
 

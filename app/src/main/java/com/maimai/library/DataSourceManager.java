@@ -187,17 +187,22 @@ public class DataSourceManager {
             throw new Exception("曲库返回数据为空");
         }
 
-        // Preserve bundled readings, acronyms & fallback multiver constants
+        // Preserve bundled readings, acronyms, imageName, sheet ids/designers/notes & fallback multiver constants
         Model.ensureLoaded(ctx);
         Map<String, String> readingById = new HashMap<>();
+        Map<String, String> imageById = new HashMap<>();
         Map<String, List<String>> acroById = new HashMap<>();
         Map<String, List<String>> multiverByKey = new HashMap<>();
+        Map<String, Model.Sheet> prevSheetByKey = new HashMap<>();
         for (Model.Song s : Model.SONGS) {
             if (s.reading != null && !s.reading.isEmpty()) readingById.put(s.id, s.reading);
+            if (s.imageName != null && !s.imageName.isEmpty()) imageById.put(s.id, s.imageName);
             if (!s.acronyms.isEmpty()) acroById.put(s.id, s.acronyms);
             for (Model.Sheet sh : s.sheets) {
+                String sk = s.id + "|" + sh.type + "|" + sh.diff;
+                prevSheetByKey.put(sk, sh);
                 if (!sh.multiver.isEmpty()) {
-                    multiverByKey.put(s.id + "|" + sh.type + "|" + sh.diff, sh.multiver);
+                    multiverByKey.put(sk, sh.multiver);
                 }
             }
         }
@@ -332,6 +337,10 @@ public class DataSourceManager {
             os.put("isNew", s.optBoolean("isNew", false));
             os.put("isLocked", s.optBoolean("isLocked", false));
             os.put("reading", readingById.containsKey(id) ? readingById.get(id) : "");
+            String imgName = s.isNull("imageName") ? "" : s.optString("imageName", "").trim();
+            if ("null".equalsIgnoreCase(imgName)) imgName = "";
+            if (imgName.isEmpty() && imageById.containsKey(id)) imgName = imageById.get(id);
+            if (!imgName.isEmpty()) os.put("imageName", imgName);
 
             JSONArray alArr = new JSONArray();
             List<String> alList = aliasMap.get(id);
@@ -358,22 +367,37 @@ public class DataSourceManager {
                     String rawType = sh.optString("type", "dx").toLowerCase(Locale.US);
                     String rawDiff = sh.optString("difficulty", "master").toLowerCase(Locale.US);
 
-                    JSONObject osh = new JSONObject();
-                    if (!sh.isNull("internalId")) osh.put("id", sh.optInt("internalId"));
                     String typeUpper = "std".equals(rawType) ? "STD"
                             : ("dx".equals(rawType) ? "DX"
                             : ("utage".equals(rawType) ? "宴"
                             : ("utage2p".equals(rawType) ? "BUDDY" : rawType.toUpperCase(Locale.US))));
+                    String diffLabel = formatDiff(rawDiff);
+                    Model.Sheet prevSh = prevSheetByKey.get(id + "|" + typeUpper + "|" + diffLabel);
+
+                    JSONObject osh = new JSONObject();
+                    int shId = sh.isNull("internalId") ? -1 : sh.optInt("internalId", -1);
+                    if (shId <= 0 && prevSh != null && prevSh.id > 0) shId = prevSh.id;
+                    if (shId > 0) osh.put("id", shId);
                     osh.put("type", typeUpper);
                     osh.put("typeName", "STD".equals(typeUpper) ? "标准"
                             : ("DX".equals(typeUpper) ? "DX（でらっくす）"
                             : ("宴".equals(typeUpper) ? "宴会場" : typeUpper)));
-                    osh.put("diff", formatDiff(rawDiff));
+                    osh.put("diff", diffLabel);
                     osh.put("color", diffColor(rawDiff));
                     osh.put("level", sh.optString("level", ""));
                     if (!sh.isNull("internalLevelValue")) osh.put("internal", sh.optDouble("internalLevelValue"));
-                    osh.put("designer", sh.optString("noteDesigner", "-"));
-                    osh.put("notes", formatNotes(sh.optJSONObject("noteCounts")));
+                    String desStr = sh.isNull("noteDesigner") ? "" : sh.optString("noteDesigner", "").trim();
+                    if ("null".equalsIgnoreCase(desStr)) desStr = "";
+                    if ((desStr.isEmpty() || "-".equals(desStr)) && prevSh != null
+                            && prevSh.designer != null && !prevSh.designer.isEmpty() && !"-".equals(prevSh.designer)) {
+                        desStr = prevSh.designer;
+                    }
+                    osh.put("designer", desStr.isEmpty() ? "-" : desStr);
+                    String notesStr = formatNotes(sh.optJSONObject("noteCounts"));
+                    if (notesStr.isEmpty() && prevSh != null && prevSh.notes != null && !prevSh.notes.isEmpty()) {
+                        notesStr = prevSh.notes;
+                    }
+                    osh.put("notes", notesStr);
                     String shVerRaw = sh.optString("version", "");
                     osh.put("version", verAbbrMap.containsKey(shVerRaw) ? verAbbrMap.get(shVerRaw) : shVerRaw);
                     osh.put("date", sh.optString("releaseDate", ""));

@@ -84,7 +84,8 @@ public class Covers {
     private static Bitmap getDiskOrRemoteCover(Context ctx, String songId, int reqPx) {
         try {
             File dir = new File(ctx.getApplicationContext().getCacheDir(), "covers");
-            File cacheFile = new File(dir, songId + ".jpg");
+            String safeName = songId.replaceAll("[^A-Za-z0-9._-]", "_");
+            File cacheFile = new File(dir, safeName + ".jpg");
             int sample = (reqPx * 2 < 400) ? 2 : 1;
             if (cacheFile.exists() && cacheFile.length() > 100) {
                 try (FileInputStream fis = new FileInputStream(cacheFile)) {
@@ -103,29 +104,54 @@ public class Covers {
                 }
             }
             if (dfId > 0) {
-                byte[] img = downloadCoverBytes(dfId);
+                byte[] img = downloadUrlBytes(String.format(Locale.US, "https://www.diving-fish.com/covers/%05d.png", dfId));
                 if ((img == null || img.length <= 100) && dfId >= 100000) {
-                    img = downloadCoverBytes(dfId % 100000);
+                    img = downloadUrlBytes(String.format(Locale.US, "https://www.diving-fish.com/covers/%05d.png", dfId % 100000));
+                }
+                if (img == null || img.length <= 100) {
+                    int lxId = (dfId >= 100000) ? (dfId % 100000) : ((dfId >= 10000) ? (dfId % 10000) : dfId);
+                    img = downloadUrlBytes("https://assets2.lxns.net/maimai/jacket/" + lxId + ".png");
                 }
                 if (img != null && img.length > 100) {
-                    if (!dir.exists()) dir.mkdirs();
-                    try (FileOutputStream fos = new FileOutputStream(cacheFile)) {
-                        fos.write(img);
-                    } catch (Exception ignore) {}
+                    saveCoverCache(dir, cacheFile, img);
                     Bitmap b = decode(img, sample);
                     if (b == null) b = decode(img, 1);
-                    return b;
+                    if (b != null) return b;
+                }
+            }
+            if (s != null && s.imageName != null && !s.imageName.isEmpty()) {
+                String imgName = s.imageName;
+                boolean hasExt = imgName.endsWith(".jpg") || imgName.endsWith(".png") || imgName.endsWith(".webp");
+                String dxJpg = "https://shama.dxrating.net/images/cover/v2/" + (hasExt ? imgName : (imgName + ".jpg"));
+                String cfPng = "https://dp4p6x0xfi5o9.cloudfront.net/maimai/img/cover/" + (hasExt ? imgName : (imgName + ".png"));
+                byte[] img = downloadUrlBytes(dxJpg);
+                if (img == null || img.length <= 100) {
+                    img = downloadUrlBytes(cfPng);
+                }
+                if (img != null && img.length > 100) {
+                    saveCoverCache(dir, cacheFile, img);
+                    Bitmap b = decode(img, sample);
+                    if (b == null) b = decode(img, 1);
+                    if (b != null) return b;
                 }
             }
         } catch (Exception ignore) {}
         return null;
     }
 
-    private static byte[] downloadCoverBytes(int dfId) {
+    private static void saveCoverCache(File dir, File cacheFile, byte[] img) {
+        if (!dir.exists()) dir.mkdirs();
+        try (FileOutputStream fos = new FileOutputStream(cacheFile)) {
+            fos.write(img);
+        } catch (Exception ignore) {}
+    }
+
+    private static byte[] downloadUrlBytes(String urlStr) {
         HttpURLConnection conn = null;
         try {
-            URL u = new URL(String.format(Locale.US, "https://www.diving-fish.com/covers/%05d.png", dfId));
+            URL u = new URL(urlStr);
             conn = (HttpURLConnection) u.openConnection();
+            conn.setRequestProperty("User-Agent", "maimai-library/" + MainActivity.VERSION_NAME);
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(8000);
             if (conn.getResponseCode() != 200) return null;

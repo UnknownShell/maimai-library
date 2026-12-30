@@ -1611,15 +1611,21 @@ public class ProberActivity extends Activity {
             int mainCol = r.getMainColor();
             int shCol = r.getShadowColor();
             boolean darkCard = UiTheme.isCurrentlyDark();
-            int accentCol = (r.levelIndex == 4 && darkCard) ? 0xFFC084FC : (r.levelIndex == 1 && !darkCard ? 0xFFD97706 : mainCol);
-            int cardStroke = (accentCol & 0x00FFFFFF) | (darkCard ? 0x66000000 : 0x77000000);
+            boolean isReMaster = (r.levelIndex == 4);
+            int accentCol = isReMaster
+                    ? (darkCard ? 0xFFF1E6FF : 0xFFFFFFFF)
+                    : (r.levelIndex == 1 && !darkCard ? 0xFFD97706 : mainCol);
+            int cardStroke = isReMaster
+                    ? (darkCard ? 0x99EAD8FF : 0xAA8B5CF6)
+                    : ((accentCol & 0x00FFFFFF) | (darkCard ? 0x66000000 : 0x77000000));
             outer.setBackground(UiTheme.round(ProberActivity.this, UiTheme.SURFACE, 18, cardStroke));
             outer.setElevation(dp(1.5f));
             outer.setAlpha(inBest ? 1f : 0.84f);
 
             View diffBar = outer.findViewWithTag("diffBar");
             if (diffBar != null) {
-                diffBar.setBackground(UiTheme.round(ProberActivity.this, accentCol, 3, 0));
+                int barStroke = (isReMaster && !darkCard) ? 0xFF7E22CE : 0;
+                diffBar.setBackground(UiTheme.round(ProberActivity.this, accentCol, 3, barStroke));
             }
 
             FrameLayout jacketBox = (FrameLayout) outer.findViewWithTag("jacketBox");
@@ -1631,7 +1637,13 @@ public class ProberActivity extends Activity {
 
             TextView diffBadge = (TextView) outer.findViewWithTag("diffBadge");
             diffBadge.setText(r.diffShortLabel() + " " + r.ds);
-            diffBadge.setBackground(UiTheme.round(ProberActivity.this, shCol, 7, 0));
+            if (isReMaster) {
+                diffBadge.setTextColor(0xFF6B21A8);
+                diffBadge.setBackground(UiTheme.round(ProberActivity.this, 0xFFF6EEFF, 7, 0xFF9333EA));
+            } else {
+                diffBadge.setTextColor(0xFFFFFFFF);
+                diffBadge.setBackground(UiTheme.round(ProberActivity.this, shCol, 7, 0));
+            }
 
             TextView title = (TextView) outer.findViewWithTag("title");
             title.setText(r.title);

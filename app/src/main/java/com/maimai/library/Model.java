@@ -47,6 +47,7 @@ public class Model {
 
     public static class Song {
         public String id, title, artist, category, version, reading;
+        public String imageName = "";
         public Double bpm;
         public boolean isNew, isLocked;
         public List<String> aliases = new ArrayList<>();
@@ -190,6 +191,7 @@ public class Model {
                 s.category = o.optString("category");
                 s.version = o.optString("version");
                 s.reading = o.optString("reading", "");
+                s.imageName = o.isNull("imageName") ? "" : o.optString("imageName", "").trim();
                 if (!o.isNull("bpm")) s.bpm = o.optDouble("bpm");
                 s.isNew = o.optBoolean("isNew");
                 s.isLocked = o.optBoolean("isLocked");
@@ -507,10 +509,33 @@ public class Model {
                         dsMap.put(dfId + ":" + dIdx, lvVal);
                     }
                 }
+                Song local = BY_DF_ID.get(dfId);
+                if (local == null) local = findByUnionSong(dfId, title);
+                if (local != null) {
+                    for (int k = 0; k < chs.length(); k++) {
+                        JSONObject ch = chs.optJSONObject(k);
+                        if (ch == null) continue;
+                        int dIdx = ch.optInt("difficulty", -1);
+                        String lxDes = ch.isNull("note_designer") ? "" : ch.optString("note_designer", "").trim();
+                        for (Sheet sh : local.sheets) {
+                            boolean matchType = "dx".equals(typeKey)
+                                    ? "DX".equalsIgnoreCase(sh.type)
+                                    : ("STD".equalsIgnoreCase(sh.type) || "SD".equalsIgnoreCase(sh.type));
+                            if (!matchType) continue;
+                            if (sh.id <= 0 && !"宴".equals(sh.type) && !"BUDDY".equalsIgnoreCase(sh.type)) {
+                                sh.id = dfId;
+                                BY_DF_ID.put(dfId, local);
+                            }
+                            if (dIdx >= 0 && dIdx == diffIndexOfName(sh.diff)
+                                    && (sh.designer == null || sh.designer.isEmpty() || "-".equals(sh.designer))
+                                    && !lxDes.isEmpty() && !"-".equals(lxDes)) {
+                                sh.designer = lxDes;
+                            }
+                        }
+                    }
+                }
                 if (maxChartVer >= prevVer) {
                     b15.add(dfId);
-                    Song local = BY_DF_ID.get(dfId);
-                    if (local == null) local = findByUnionSong(dfId, title);
                     if (local != null) {
                         for (Sheet sh : local.sheets) {
                             if (sh.id <= 0) continue;
@@ -694,6 +719,16 @@ public class Model {
             CN_FROM.clear();
             CN_FROM.putAll(fromMap);
         }
+    }
+
+    private static int diffIndexOfName(String diff) {
+        if (diff == null) return -1;
+        if ("BASIC".equalsIgnoreCase(diff)) return 0;
+        if ("ADVANCED".equalsIgnoreCase(diff)) return 1;
+        if ("EXPERT".equalsIgnoreCase(diff)) return 2;
+        if ("MASTER".equalsIgnoreCase(diff)) return 3;
+        if ("Re:MASTER".equalsIgnoreCase(diff)) return 4;
+        return -1;
     }
 
     public static int tagGroupOf(int tagId) {
