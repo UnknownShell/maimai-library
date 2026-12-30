@@ -423,7 +423,17 @@ public class VersionCheckActivity extends Activity {
         }
         String cf = Model.cnFrom(master.id);
         if (cf != null && !cf.isEmpty()) {
-            if (cf.equals(vd.cnFrom) || cf.equals(vd.label) || ("maimai " + cf).equals(vd.label)) return true;
+            return cf.equals(vd.cnFrom) || cf.equals(vd.label) || ("maimai " + cf).equals(vd.label);
+        }
+        boolean hasStdSheet = false;
+        for (Model.Sheet sh : s.sheets) {
+            if ("STD".equalsIgnoreCase(sh.type) || "SD".equalsIgnoreCase(sh.type)) {
+                hasStdSheet = true;
+                break;
+            }
+        }
+        if (hasStdSheet && "DX".equalsIgnoreCase(master.type)) {
+            return false;
         }
         for (String abbr : vd.dxAbbrs) {
             if (abbr.equals(s.version)) return true;
@@ -436,13 +446,11 @@ public class VersionCheckActivity extends Activity {
         List<MasterChart> items = new ArrayList<>();
         for (Model.Song s : Model.SONGS) {
             if ("宴会場".equals(s.category)) continue;
-            Model.Sheet master = null;
             for (Model.Sheet sh : s.sheets) {
-                if ("MASTER".equalsIgnoreCase(sh.diff)) { master = sh; break; }
-            }
-            if (master == null || master.id <= 0) continue;
-            if (matchesVersion(s, master, vd)) {
-                items.add(new MasterChart(s, master));
+                if (!"MASTER".equalsIgnoreCase(sh.diff) || sh.id <= 0) continue;
+                if (matchesVersion(s, sh, vd)) {
+                    items.add(new MasterChart(s, sh));
+                }
             }
         }
 
@@ -557,6 +565,7 @@ public class VersionCheckActivity extends Activity {
                             if (th.boundChart != null) {
                                 ProgressImageExporter.showTileDetailDialog(
                                         VersionCheckActivity.this, th.boundChart.song,
+                                        th.boundChart.sheet.type, 3,
                                         "MASTER", th.boundChart.sheet.internal, th.boundRecord);
                             }
                         }

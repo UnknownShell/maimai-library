@@ -60,6 +60,12 @@ public class ProgressImageExporter {
 
     public static void showTileDetailDialog(final Activity act, final Model.Song song,
                                             String diffLabel, double internalDs, ProberRecord r) {
+        showTileDetailDialog(act, song, null, -1, diffLabel, internalDs, r);
+    }
+
+    public static void showTileDetailDialog(final Activity act, final Model.Song song,
+                                            final String chartType, final int diffIdx,
+                                            String diffLabel, double internalDs, ProberRecord r) {
         if (act == null || song == null) return;
         int dp8 = UiTheme.dp(act, 8), dp10 = UiTheme.dp(act, 10), dp12 = UiTheme.dp(act, 12);
 
@@ -89,8 +95,11 @@ public class ProgressImageExporter {
         meta.addView(tTv);
 
         TextView sTv = new TextView(act);
+        String typePrefix = (chartType != null && !chartType.isEmpty())
+                ? (chartType.toUpperCase(Locale.ROOT) + " · ")
+                : "";
         String dsStr = internalDs > 0 ? (" · 定数 " + internalDs) : "";
-        sTv.setText((diffLabel == null ? "MASTER" : diffLabel) + dsStr);
+        sTv.setText(typePrefix + (diffLabel == null ? "MASTER" : diffLabel) + dsStr);
         sTv.setTextColor(UiTheme.PRIMARY);
         sTv.setTextSize(12.5f);
         sTv.setTypeface(Typeface.DEFAULT_BOLD);
@@ -154,6 +163,8 @@ public class ProgressImageExporter {
             public void run() {
                 Intent it = new Intent(act, DetailActivity.class);
                 it.putExtra("songId", song.id);
+                if (chartType != null && !chartType.isEmpty()) it.putExtra("chartType", chartType);
+                if (diffIdx >= 0) it.putExtra("diffIdx", diffIdx);
                 act.startActivity(it);
             }
         }, "关闭");

@@ -455,6 +455,7 @@ public class LevelCheckActivity extends Activity {
                             if (th.boundChart != null) {
                                 ProgressImageExporter.showTileDetailDialog(
                                         LevelCheckActivity.this, th.boundChart.song,
+                                        th.boundChart.sheet.type, th.boundChart.diffIdx,
                                         th.boundChart.sheet.diff, th.boundChart.sheet.internal, th.boundRecord);
                             }
                         }
