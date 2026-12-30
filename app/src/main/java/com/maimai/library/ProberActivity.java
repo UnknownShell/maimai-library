@@ -190,17 +190,17 @@ public class ProberActivity extends Activity {
             public void run() { if (listView != null) listView.smoothScrollToPosition(0); }
         });
 
-        // B50 Summary Dashboard Card
+        // B50 Summary Dashboard Card (MD3 translucent tonal glass over DynamicBgView)
         boolean dark = UiTheme.isCurrentlyDark();
         LinearLayout heroCard = new LinearLayout(this);
         heroCard.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable heroGrad = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                dark ? new int[]{0xE02A3268, 0xCC4C2266} : new int[]{0xF2E5E7FF, 0xF0F5E4FA});
+                dark ? new int[]{0xC81E2448, 0xBC2E1D4D} : new int[]{0xDCE6E8FF, 0xDCF2E8FC});
         heroGrad.setCornerRadius(dp(20));
-        heroGrad.setStroke(dp(1), dark ? 0x66A5B4FC : 0x809AA3F0);
+        heroGrad.setStroke(dp(1), UiTheme.OUTLINE_VARIANT);
         heroCard.setBackground(heroGrad);
-        heroCard.setElevation(dp(3));
+        heroCard.setElevation(dp(2));
         heroCard.setPadding(dp(14), dp(13), dp(14), dp(13));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -273,8 +273,10 @@ public class ProberActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         arp.topMargin = dp(10);
 
-        saveBtn = UiTheme.makeBtn(this, "生成 B50", true);
+        saveBtn = UiTheme.makeBtn(this, "生成 B50", false);
         saveBtn.setTextSize(12f);
+        saveBtn.setTextColor(UiTheme.ON_PRIMARY_CONTAINER);
+        saveBtn.setBackground(UiTheme.round(this, UiTheme.PRIMARY_CONTAINER, 14, UiTheme.OUTLINE_VARIANT));
         saveBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
 
         TextView adviceBtn = new TextView(this);
@@ -284,8 +286,8 @@ public class ProberActivity extends Activity {
         adviceBtn.setTypeface(Typeface.DEFAULT_BOLD);
         adviceBtn.setTextColor(dark ? 0xFFFDE68A : 0xFF8A4B00);
         adviceBtn.setBackground(UiTheme.round(this,
-                dark ? 0x38FFD882 : 0xFFFDF0CC, 14,
-                dark ? 0x88FDBA4D : 0x88D98A1A));
+                dark ? 0x26FFD882 : 0xCCFDF0CC, 14,
+                dark ? 0x66FDBA4D : 0x66D98A1A));
         adviceBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
         adviceBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { showPushAdviceDialog(); }
@@ -298,10 +300,8 @@ public class ProberActivity extends Activity {
         themeBtn.setTypeface(Typeface.DEFAULT_BOLD);
         themeBtn.setSingleLine(true);
         themeBtn.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        themeBtn.setTextColor(dark ? 0xFFE4E8FF : 0xFF211E3A);
-        themeBtn.setBackground(UiTheme.round(this,
-                dark ? 0x20FFFFFF : 0xB8FFFFFF, 14,
-                dark ? 0x55A5B4FC : 0x55636DF2));
+        themeBtn.setTextColor(UiTheme.ON_SURFACE);
+        themeBtn.setBackground(UiTheme.round(this, UiTheme.SURFACE_HIGH, 14, UiTheme.OUTLINE_VARIANT));
         themeBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
 
         LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
@@ -315,22 +315,25 @@ public class ProberActivity extends Activity {
         heroCard.addView(actionRow, arp);
         shell.root.addView(heroCard, hlp);
 
-        // Old / New tab switcher
+        // Old / New tab switcher (unified MD3 tonal segmented bar)
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setBackground(UiTheme.round(this, UiTheme.SURFACE, 18, UiTheme.OUTLINE_VARIANT));
-        tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
+        tabs.setBackground(UiTheme.round(this, UiTheme.SURFACE, 18, UiTheme.OUTLINE));
+        tabs.setPadding(dp(2), dp(2), dp(2), dp(2));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.topMargin = dp(8);
 
-        tabOld = UiTheme.makeBtn(this, "历史版本：0", true);
+        tabOld = UiTheme.makeBtn(this, "历史版本：0", false);
         tabOld.setTextSize(12f);
-        tabOld.setPadding(dp(8), dp(7), dp(8), dp(7));
+        tabOld.setPadding(dp(6), dp(7), dp(6), dp(7));
+        tabOld.setBackground(UiTheme.round(this, UiTheme.SECONDARY_CONTAINER, 16, 0));
+        tabOld.setTextColor(UiTheme.ON_SECONDARY_CONTAINER);
         tabNew = UiTheme.makeBtn(this, "现行版本：0", false);
         tabNew.setTextSize(12f);
-        tabNew.setPadding(dp(8), dp(7), dp(8), dp(7));
+        tabNew.setPadding(dp(6), dp(7), dp(6), dp(7));
         tabNew.setBackground(null);
+        tabNew.setTextColor(UiTheme.ON_SURFACE_VARIANT);
         LinearLayout.LayoutParams tl1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         LinearLayout.LayoutParams tl2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tabs.addView(tabOld, tl1);
@@ -414,10 +417,10 @@ public class ProberActivity extends Activity {
 
     private void switchTab(int t) {
         currentTab = t;
-        tabOld.setBackground(t == 0 ? UiTheme.primaryBtnBg(this, 15) : null);
-        tabOld.setTextColor(t == 0 ? UiTheme.ON_PRIMARY : UiTheme.ON_SURFACE_VARIANT);
-        tabNew.setBackground(t == 1 ? UiTheme.primaryBtnBg(this, 15) : null);
-        tabNew.setTextColor(t == 1 ? UiTheme.ON_PRIMARY : UiTheme.ON_SURFACE_VARIANT);
+        tabOld.setBackground(t == 0 ? UiTheme.round(this, UiTheme.SECONDARY_CONTAINER, 16, 0) : null);
+        tabOld.setTextColor(t == 0 ? UiTheme.ON_SECONDARY_CONTAINER : UiTheme.ON_SURFACE_VARIANT);
+        tabNew.setBackground(t == 1 ? UiTheme.round(this, UiTheme.SECONDARY_CONTAINER, 16, 0) : null);
+        tabNew.setTextColor(t == 1 ? UiTheme.ON_SECONDARY_CONTAINER : UiTheme.ON_SURFACE_VARIANT);
         if (floorChipTv != null) {
             List<ProberRecord> pool = (t == 0) ? b35 : b15;
             int fl = pool.isEmpty() ? 0 : pool.get(pool.size() - 1).computedRating();
@@ -1468,7 +1471,14 @@ public class ProberActivity extends Activity {
             if (convert == null || convert instanceof TextView) {
                 outer = new LinearLayout(ProberActivity.this);
                 outer.setOrientation(LinearLayout.HORIZONTAL);
-                outer.setPadding(dp(5), dp(5), dp(7), dp(5));
+                outer.setGravity(Gravity.CENTER_VERTICAL);
+                outer.setPadding(dp(7), dp(7), dp(8), dp(7));
+
+                View diffBar = new View(ProberActivity.this);
+                diffBar.setTag("diffBar");
+                LinearLayout.LayoutParams dbarLp = new LinearLayout.LayoutParams(dp(3.5f), dp(54));
+                dbarLp.rightMargin = dp(7);
+                outer.addView(diffBar, dbarLp);
 
                 FrameLayout jacketBox = new FrameLayout(ProberActivity.this);
                 jacketBox.setTag("jacketBox");
@@ -1498,7 +1508,7 @@ public class ProberActivity extends Activity {
 
                 LinearLayout mid = new LinearLayout(ProberActivity.this);
                 mid.setOrientation(LinearLayout.VERTICAL);
-                mid.setPadding(dp(8), dp(2), dp(6), dp(2));
+                mid.setPadding(dp(9), dp(1), dp(6), dp(1));
 
                 LinearLayout top = new LinearLayout(ProberActivity.this);
                 top.setOrientation(LinearLayout.HORIZONTAL);
@@ -1508,12 +1518,12 @@ public class ProberActivity extends Activity {
                 diffBadge.setTextColor(0xFFFFFFFF);
                 diffBadge.setTextSize(10.5f);
                 diffBadge.setTypeface(Typeface.DEFAULT_BOLD);
-                diffBadge.setPadding(dp(6), dp(1), dp(6), dp(1));
+                diffBadge.setPadding(dp(6), dp(1.5f), dp(6), dp(1.5f));
                 top.addView(diffBadge);
 
                 TextView title = new TextView(ProberActivity.this);
                 title.setTag("title");
-                title.setTextColor(0xFF1B2030);
+                title.setTextColor(UiTheme.ON_SURFACE);
                 title.setTextSize(14f);
                 title.setTypeface(Typeface.DEFAULT_BOLD);
                 title.setMaxLines(1);
@@ -1532,7 +1542,7 @@ public class ProberActivity extends Activity {
 
                 TextView acc = new TextView(ProberActivity.this);
                 acc.setTag("acc");
-                acc.setTextColor(0xFF1B2030);
+                acc.setTextColor(UiTheme.ON_SURFACE);
                 acc.setTextSize(13.5f);
                 acc.setTypeface(Typeface.DEFAULT_BOLD);
                 statsRow.addView(acc);
@@ -1601,26 +1611,19 @@ public class ProberActivity extends Activity {
             int mainCol = r.getMainColor();
             int shCol = r.getShadowColor();
             boolean darkCard = UiTheme.isCurrentlyDark();
-            boolean isMasterDark = darkCard && r.levelIndex == 3;
-            boolean isReMasterDark = darkCard && r.levelIndex == 4;
-            int cardBg, cardStroke;
-            if (isMasterDark) {
-                cardBg = 0xD85E3A8E;
-                cardStroke = 0x99A78BFA;
-            } else if (isReMasterDark) {
-                cardBg = 0xE0DDD6EC;
-                cardStroke = 0xAA9E6DD8;
-            } else {
-                int alpha = darkCard ? 0xDF000000 : 0xEC000000;
-                cardBg = (mainCol & 0x00FFFFFF) | alpha;
-                cardStroke = shCol;
+            int accentCol = (r.levelIndex == 4 && darkCard) ? 0xFFC084FC : (r.levelIndex == 1 && !darkCard ? 0xFFD97706 : mainCol);
+            int cardStroke = (accentCol & 0x00FFFFFF) | (darkCard ? 0x66000000 : 0x77000000);
+            outer.setBackground(UiTheme.round(ProberActivity.this, UiTheme.SURFACE, 18, cardStroke));
+            outer.setElevation(dp(1.5f));
+            outer.setAlpha(inBest ? 1f : 0.84f);
+
+            View diffBar = outer.findViewWithTag("diffBar");
+            if (diffBar != null) {
+                diffBar.setBackground(UiTheme.round(ProberActivity.this, accentCol, 3, 0));
             }
-            outer.setBackground(UiTheme.round(ProberActivity.this, cardBg, 18, cardStroke));
-            outer.setElevation(dp(2));
-            outer.setAlpha(inBest ? 1f : 0.86f);
 
             FrameLayout jacketBox = (FrameLayout) outer.findViewWithTag("jacketBox");
-            jacketBox.setBackground(UiTheme.round(ProberActivity.this, shCol, 11, 0));
+            jacketBox.setBackground(UiTheme.round(ProberActivity.this, UiTheme.SURFACE_HIGH, 11, cardStroke));
 
             TextView rankCorner = (TextView) outer.findViewWithTag("rankCorner");
             rankCorner.setText("#" + rankNum);
@@ -1628,17 +1631,15 @@ public class ProberActivity extends Activity {
 
             TextView diffBadge = (TextView) outer.findViewWithTag("diffBadge");
             diffBadge.setText(r.diffShortLabel() + " " + r.ds);
-            diffBadge.setBackground(UiTheme.round(ProberActivity.this, shCol, 6, 0));
+            diffBadge.setBackground(UiTheme.round(ProberActivity.this, shCol, 7, 0));
 
-            int titleColor = isMasterDark ? 0xFFFFFFFF : (isReMasterDark ? 0xFF1F1A30 : 0xFF1B2030);
-            int accColor = isMasterDark ? 0xFFF3E8FF : (isReMasterDark ? 0xFF2D2545 : 0xFF1B2030);
             TextView title = (TextView) outer.findViewWithTag("title");
             title.setText(r.title);
-            title.setTextColor(titleColor);
+            title.setTextColor(UiTheme.ON_SURFACE);
 
             TextView acc = (TextView) outer.findViewWithTag("acc");
             acc.setText(String.format(Locale.getDefault(), "%.4f%%", r.achievements));
-            acc.setTextColor(accColor);
+            acc.setTextColor(UiTheme.ON_SURFACE);
 
             int calcRa = r.computedRating();
             int baseMaxRa = r.ds > 0
@@ -1652,17 +1653,16 @@ public class ProberActivity extends Activity {
             TextView raBig = (TextView) outer.findViewWithTag("raBig");
             TextView raSub = (TextView) outer.findViewWithTag("raSub");
             raBig.setText(String.valueOf(dispRa));
-            int raBigColor = isMasterDark ? 0xFFFFFFFF : (isReMasterDark ? 0xFF251D3D : 0xFF1B2030);
-            raBig.setTextColor(raBigColor);
+            raBig.setTextColor(UiTheme.ON_SURFACE);
             if (isSssPlus && isAp) {
                 raSub.setText("MAX+");
-                raSub.setTextColor(isMasterDark ? 0xFFFDE68A : 0xFF9A5B00);
+                raSub.setTextColor(darkCard ? 0xFFFDE68A : 0xFF9A5B00);
             } else if (isSssPlus) {
                 raSub.setText("MAX /" + apMaxRa);
-                raSub.setTextColor(isMasterDark ? 0xFFFDE68A : 0xFF8A4B00);
+                raSub.setTextColor(darkCard ? 0xFFFDE68A : 0xFF8A4B00);
             } else {
                 raSub.setText("/" + apMaxRa);
-                raSub.setTextColor(isMasterDark ? 0xFFE9D5FF : (isReMasterDark ? 0xFF5B4E78 : 0xFF3A4463));
+                raSub.setTextColor(UiTheme.ON_SURFACE_VARIANT);
             }
 
             ImageView cover = (ImageView) outer.findViewWithTag("cover");

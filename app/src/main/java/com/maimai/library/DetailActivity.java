@@ -597,12 +597,18 @@ public class DetailActivity extends Activity {
             tab.setPadding(dp(4), dp(7), dp(4), dp(7));
 
             if (active) {
-                GradientDrawable bg = new GradientDrawable(
-                        GradientDrawable.Orientation.TL_BR,
-                        new int[]{accentColor, darkenColor(accentColor, 0.80f)});
+                int base = UiTheme.SURFACE_HIGH;
+                float t = UiTheme.isCurrentlyDark() ? 0.24f : 0.16f;
+                int a = Color.alpha(base);
+                int r = Math.round(Color.red(base) * (1f - t) + Color.red(accentColor) * t);
+                int g = Math.round(Color.green(base) * (1f - t) + Color.green(accentColor) * t);
+                int b = Math.round(Color.blue(base) * (1f - t) + Color.blue(accentColor) * t);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(Color.argb(a, r, g, b));
                 bg.setCornerRadius(dp(14));
+                bg.setStroke(dp(1.5f), accentColor);
                 tab.setBackground(bg);
-                tab.setElevation(dp(4));
+                tab.setElevation(dp(2));
             } else {
                 tab.setBackground(round(UiTheme.SURFACE, 14, UiTheme.OUTLINE_VARIANT));
             }
@@ -615,7 +621,7 @@ public class DetailActivity extends Activity {
             nameTv.setTextSize(9.5f);
             nameTv.setTypeface(Typeface.DEFAULT_BOLD);
             nameTv.setSingleLine(true);
-            nameTv.setTextColor(active ? (isLightDiffColor(accentColor) ? 0xFF1C1B22 : 0xFFFFFFFF) : inactiveCol);
+            nameTv.setTextColor(active ? UiTheme.ON_SURFACE : inactiveCol);
             tab.addView(nameTv);
 
             TextView lvTv = new TextView(this);
@@ -625,7 +631,7 @@ public class DetailActivity extends Activity {
             lvTv.setTextSize(13.5f);
             lvTv.setTypeface(Typeface.DEFAULT_BOLD);
             lvTv.setSingleLine(true);
-            lvTv.setTextColor(active ? (isLightDiffColor(accentColor) ? 0xFF1C1B22 : 0xFFFFFFFF) : inactiveCol);
+            lvTv.setTextColor(active ? UiTheme.ON_SURFACE : inactiveCol);
             tab.addView(lvTv);
 
             TextView dsTv = new TextView(this);
@@ -637,7 +643,7 @@ public class DetailActivity extends Activity {
             dsTv.setTextSize(9.5f);
             dsTv.setSingleLine(true);
             dsTv.setTextColor(active
-                    ? (isLightDiffColor(accentColor) ? 0xCC1C1B22 : 0xE6FFFFFF)
+                    ? (hasScore ? UiTheme.PRIMARY : UiTheme.ON_SURFACE_VARIANT)
                     : (hasScore ? UiTheme.PRIMARY : UiTheme.ON_SURFACE_VARIANT));
             tab.addView(dsTv);
 

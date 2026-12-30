@@ -60,6 +60,13 @@ public class CollectiblesActivity extends Activity {
         String genre = "";
         String color = "";
         String releaseDate = "";
+        String condSummary = "";
+        String songPreview = "";
+        boolean hasSongs = false;
+        boolean reqAp = false;
+        boolean reqFc = false;
+        boolean reqFs = false;
+        boolean reqSss = false;
         String searchHay = "";
         JSONObject rawObj;
     }
@@ -67,6 +74,8 @@ public class CollectiblesActivity extends Activity {
     public static void clearMemoryCache() {
         MEM_CACHE.clear();
     }
+
+    private static final String[] REQ_FILTER_LABELS = {"全部", "含关联曲", "SSS/SSS+", "AP 要求", "FC 要求", "同步/FDX"};
 
     private UiTheme.PageShell shell;
     private EditText searchEt;
@@ -77,6 +86,8 @@ public class CollectiblesActivity extends Activity {
     private ColAdapter adapter;
 
     private final int[] tabRef = new int[]{0};
+    private int reqFilterIdx = 0;
+    private final List<TextView> reqChipViews = new ArrayList<>();
     private volatile boolean prefetchCancel = false;
     private volatile boolean prefetchRunning = false;
     private final List<ColItem> currentAll = new ArrayList<>();
@@ -104,6 +115,7 @@ public class CollectiblesActivity extends Activity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Model.ensureLoaded(this);
         shell = new UiTheme.PageShell(this, "收藏品查询", "称号 · 姓名框 · 背景 · 头像（落雪图鉴）");
 
         LinearLayout tabRow = new LinearLayout(this);
@@ -129,10 +141,10 @@ public class CollectiblesActivity extends Activity {
         slp.topMargin = dp(8);
 
         searchEt = new EditText(this);
-        searchEt.setHint("搜索名称 / 描述 / 分类 / #ID");
+        searchEt.setHint("搜索名称 / 曲名 / 曲目别名 / 条件 / #ID");
         searchEt.setHintTextColor(UiTheme.ON_SURFACE_VARIANT);
         searchEt.setTextColor(UiTheme.ON_SURFACE);
-        searchEt.setTextSize(13.5f);
+        searchEt.setTextSize(13f);
         searchEt.setSingleLine(true);
         searchEt.setBackground(null);
         searchEt.setPadding(dp(4), dp(8), dp(4), dp(8));
@@ -165,6 +177,38 @@ public class CollectiblesActivity extends Activity {
         cilp.leftMargin = dp(6);
         searchCard.addView(cacheImgsBtn, cilp);
         shell.root.addView(searchCard, slp);
+
+        // Quick condition filter chips
+        android.widget.HorizontalScrollView chipScroll = new android.widget.HorizontalScrollView(this);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chipRow = new LinearLayout(this);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        reqChipViews.clear();
+        for (int i = 0; i < REQ_FILTER_LABELS.length; i++) {
+            final int fIdx = i;
+            TextView chip = new TextView(this);
+            chip.setText(REQ_FILTER_LABELS[i]);
+            chip.setTextSize(11.5f);
+            chip.setPadding(dp(10), dp(5), dp(10), dp(5));
+            chip.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    reqFilterIdx = (reqFilterIdx == fIdx && fIdx != 0) ? 0 : fIdx;
+                    refreshReqChips();
+                    applyFilter();
+                }
+            });
+            LinearLayout.LayoutParams chlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) chlp.leftMargin = dp(6);
+            chipRow.addView(chip, chlp);
+            reqChipViews.add(chip);
+        }
+        chipScroll.addView(chipRow);
+        LinearLayout.LayoutParams cslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cslp.topMargin = dp(7);
+        shell.root.addView(chipScroll, cslp);
+        refreshReqChips();
 
         LinearLayout metaRow = new LinearLayout(this);
         metaRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -287,8 +331,7 @@ public class CollectiblesActivity extends Activity {
                             it.color = o.optString("color", "");
                             it.releaseDate = o.optString("release_date", "");
                             it.rawObj = o;
-                            it.searchHay = (it.name + " " + it.desc + " " + it.genre + " #" + it.id + " " + it.id)
-                                    .toLowerCase(Locale.ROOT);
+                            buildItemIndex(it, o);
                             parsed.add(it);
                             DetailTools.cacheCollectionDetail(type, it.id, o);
                         }
@@ -322,24 +365,138 @@ public class CollectiblesActivity extends Activity {
         });
     }
 
+    private static void buildItemIndex(ColItem it, JSONObject o) {
+        StringBuilder hay = new StringBuilder();
+        hay.append(it.name).append(' ').append(it.desc).append(' ').append(it.genre)
+                .append(" #").append(it.id).append(' ').append(it.id);
+
+        JSONArray reqs = o != null ? o.optJSONArray("required") : null;
+        if (reqs != null && reqs.length() > 0) {
+            java.util.LinkedHashSet<String> seenSongTitles = new java.util.LinkedHashSet<>();
+            java.util.LinkedHashSet<String> condLabels = new java.util.LinkedHashSet<>();
+            for (int ri = 0; ri < reqs.length(); ri++) {
+                JSONObject r = reqs.optJSONObject(ri);
+                if (r == null) continue;
+                String fc = r.optString("fc", "");
+                String fs = r.optString("fs", "");
+                String rate = r.optString("rate", "");
+                boolean completed = r.optBoolean("completed", false);
+                if (!fc.isEmpty()) {
+                    it.reqFc = true;
+                    String fcLow = fc.toLowerCase(Locale.ROOT);
+                    if ("ap".equals(fcLow) || "app".equals(fcLow)) {
+                        it.reqAp = true;
+                        condLabels.add("app".equals(fcLow) ? "AP+" : "AP");
+                        hay.append(" ap all perfect 理论");
+                        if ("app".equals(fcLow)) hay.append(" ap+ app");
+                    } else {
+                        condLabels.add("fcp".equals(fcLow) ? "FC+" : "FC");
+                        hay.append(" fc full combo 全连");
+                        if ("fcp".equals(fcLow)) hay.append(" fc+ fcp");
+                    }
+                }
+                if (!fs.isEmpty()) {
+                    it.reqFs = true;
+                    String fsLow = fs.toLowerCase(Locale.ROOT);
+                    if ("fsd".equals(fsLow) || "fsdp".equals(fsLow)) {
+                        condLabels.add("fsdp".equals(fsLow) ? "FDX+" : "FDX");
+                        hay.append(" fdx fsd 同步");
+                        if ("fsdp".equals(fsLow)) hay.append(" fdx+ fsdp");
+                    } else {
+                        condLabels.add("fsp".equals(fsLow) ? "FS+" : "FS");
+                        hay.append(" fs sync 同步");
+                    }
+                }
+                if (!rate.isEmpty()) {
+                    String rUp = rate.toUpperCase(Locale.ROOT).replace("P", "+");
+                    condLabels.add(rUp);
+                    hay.append(' ').append(rate).append(' ').append(rUp);
+                    if ("sss".equalsIgnoreCase(rate) || "sssp".equalsIgnoreCase(rate)) {
+                        it.reqSss = true;
+                        hay.append(" 鸟");
+                        if ("sssp".equalsIgnoreCase(rate)) hay.append(" 鸟加");
+                    }
+                }
+                if (completed && fc.isEmpty() && fs.isEmpty() && rate.isEmpty()) {
+                    hay.append(" 完走 通关");
+                }
+                JSONArray songs = r.optJSONArray("songs");
+                if (songs != null && songs.length() > 0) {
+                    it.hasSongs = true;
+                    for (int si = 0; si < songs.length(); si++) {
+                        JSONObject so = songs.optJSONObject(si);
+                        if (so == null) continue;
+                        int sid = so.optInt("id", 0);
+                        String st = so.optString("title", "");
+                        if (!st.isEmpty()) {
+                            seenSongTitles.add(st);
+                            hay.append(' ').append(st);
+                        }
+                        if (sid > 0) hay.append(' ').append(sid);
+                        Model.Song ms = sid > 0 ? Model.byDfId(sid) : null;
+                        if (ms == null) ms = Model.findByUnionSong(sid, st);
+                        if (ms != null) {
+                            if (ms.title != null && !ms.title.isEmpty()) {
+                                seenSongTitles.add(ms.title);
+                                hay.append(' ').append(ms.title);
+                            }
+                            if (ms.artist != null) hay.append(' ').append(ms.artist);
+                            if (ms.reading != null) hay.append(' ').append(ms.reading);
+                            for (String al : ms.aliases) hay.append(' ').append(al);
+                            for (String ac : ms.acronyms) hay.append(' ').append(ac);
+                        }
+                    }
+                }
+            }
+            if (!condLabels.isEmpty()) {
+                StringBuilder cb = new StringBuilder();
+                for (String c : condLabels) {
+                    if (cb.length() > 0) cb.append('/');
+                    cb.append(c);
+                }
+                it.condSummary = cb.toString();
+            }
+            if (!seenSongTitles.isEmpty()) {
+                String first = seenSongTitles.iterator().next();
+                if (seenSongTitles.size() == 1) {
+                    it.songPreview = "曲目：" + first;
+                } else {
+                    it.songPreview = "曲目：" + first + " 等 " + seenSongTitles.size() + " 首";
+                }
+            }
+        }
+        it.searchHay = hay.toString().toLowerCase(Locale.ROOT);
+    }
+
+    private void refreshReqChips() {
+        for (int i = 0; i < reqChipViews.size(); i++) {
+            TextView tv = reqChipViews.get(i);
+            boolean sel = (i == reqFilterIdx);
+            tv.setBackground(UiTheme.chipBg(this, sel));
+            tv.setTextColor(sel ? UiTheme.ON_SECONDARY_CONTAINER : UiTheme.ON_SURFACE_VARIANT);
+            tv.setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        }
+    }
+
     private void applyFilter() {
         String q = searchEt.getText().toString().trim().toLowerCase(Locale.ROOT);
         currentFiltered.clear();
-        if (q.isEmpty()) {
-            currentFiltered.addAll(currentAll);
-        } else {
-            String[] toks = q.split("\\s+");
-            for (ColItem item : currentAll) {
-                boolean ok = true;
-                for (String tk : toks) {
-                    if (!item.searchHay.contains(tk)) { ok = false; break; }
-                }
-                if (ok) currentFiltered.add(item);
+        String[] toks = q.isEmpty() ? new String[0] : q.split("\\s+");
+        for (ColItem item : currentAll) {
+            if (reqFilterIdx == 1 && !item.hasSongs) continue;
+            if (reqFilterIdx == 2 && !item.reqSss) continue;
+            if (reqFilterIdx == 3 && !item.reqAp) continue;
+            if (reqFilterIdx == 4 && !item.reqFc) continue;
+            if (reqFilterIdx == 5 && !item.reqFs) continue;
+            boolean ok = true;
+            for (String tk : toks) {
+                if (!item.searchHay.contains(tk)) { ok = false; break; }
             }
+            if (ok) currentFiltered.add(item);
         }
         adapter.notifyDataSetChanged();
         String label = TAB_LABELS[tabRef[0]];
-        statusTv.setText(label + "共 " + currentFiltered.size() + " 项（点击任意项查看条件与大图）");
+        statusTv.setText(label + "共 " + currentFiltered.size() + " 项（支持曲名/别名/条件搜索）");
     }
 
     private void updateCacheBtnVisibility(int tabIdx) {
@@ -512,8 +669,12 @@ public class CollectiblesActivity extends Activity {
                 holder.descTv.setVisibility(View.GONE);
             }
             StringBuilder mb = new StringBuilder("#").append(item.id);
-            if (!item.genre.isEmpty()) mb.append(" · ").append(item.genre);
-            if (!item.releaseDate.isEmpty()) mb.append(" · ").append(item.releaseDate);
+            if (!item.condSummary.isEmpty()) mb.append(" · ").append(item.condSummary);
+            if (!item.songPreview.isEmpty()) mb.append(" · ").append(item.songPreview);
+            else if (!item.genre.isEmpty()) mb.append(" · ").append(item.genre);
+            if (!item.releaseDate.isEmpty() && item.songPreview.isEmpty()) mb.append(" · ").append(item.releaseDate);
+            holder.metaTv.setMaxLines(1);
+            holder.metaTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
             holder.metaTv.setText(mb.toString());
 
             return card;
