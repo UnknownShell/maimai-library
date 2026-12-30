@@ -498,16 +498,23 @@ public class Model {
                 if (chs == null || chs.length() == 0) continue;
                 int dfId = ("dx".equals(typeKey) && sid < 10000) ? (10000 + sid) : sid;
                 int maxChartVer = 0;
+                int minChartVer = Integer.MAX_VALUE;
                 for (int k = 0; k < chs.length(); k++) {
                     JSONObject ch = chs.optJSONObject(k);
                     if (ch == null) continue;
                     int cv = ch.optInt("version", sVer);
                     if (cv > maxChartVer) maxChartVer = cv;
+                    if (cv > 0 && cv < minChartVer) minChartVer = cv;
                     int dIdx = ch.optInt("difficulty", -1);
                     double lvVal = ch.optDouble("level_value", 0);
                     if (dIdx >= 0 && lvVal > 0) {
                         dsMap.put(dfId + ":" + dIdx, lvVal);
                     }
+                }
+                int refVer = (minChartVer != Integer.MAX_VALUE) ? minChartVer : sVer;
+                String lxVerTitle = resolveLxnsVersionTitle(refVer, verNums, verTitles);
+                if (!lxVerTitle.isEmpty()) {
+                    CN_FROM.put(dfId, lxVerTitle);
                 }
                 Song local = BY_DF_ID.get(dfId);
                 if (local == null) local = findByUnionSong(dfId, title);
@@ -525,6 +532,9 @@ public class Model {
                             if (sh.id <= 0 && !"宴".equals(sh.type) && !"BUDDY".equalsIgnoreCase(sh.type)) {
                                 sh.id = dfId;
                                 BY_DF_ID.put(dfId, local);
+                            }
+                            if (sh.id > 0 && !lxVerTitle.isEmpty()) {
+                                CN_FROM.put(sh.id, lxVerTitle);
                             }
                             if (dIdx >= 0 && dIdx == diffIndexOfName(sh.diff)
                                     && (sh.designer == null || sh.designer.isEmpty() || "-".equals(sh.designer))
@@ -560,6 +570,17 @@ public class Model {
             LXNS_CHART_DS.clear();
             LXNS_CHART_DS.putAll(dsMap);
         }
+    }
+
+    private static String resolveLxnsVersionTitle(int chartVer, List<Integer> verNums, Map<Integer, String> verTitles) {
+        if (chartVer <= 0 || verNums == null || verNums.isEmpty()) return "";
+        int matched = verNums.get(0);
+        for (int v : verNums) {
+            if (v <= chartVer) matched = v;
+            else break;
+        }
+        String t = verTitles.get(matched);
+        return t != null ? t : "";
     }
 
     public static synchronized String cnFromStrict(int dfId) {
@@ -716,8 +737,11 @@ public class Model {
             CN_NEW_IDS.addAll(newIds);
         }
         if (!fromMap.isEmpty()) {
-            CN_FROM.clear();
-            CN_FROM.putAll(fromMap);
+            for (Map.Entry<Integer, String> e : fromMap.entrySet()) {
+                if (!CN_FROM.containsKey(e.getKey())) {
+                    CN_FROM.put(e.getKey(), e.getValue());
+                }
+            }
         }
     }
 
