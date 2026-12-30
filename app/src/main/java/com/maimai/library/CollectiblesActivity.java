@@ -70,7 +70,8 @@ public class CollectiblesActivity extends Activity {
 
     private UiTheme.PageShell shell;
     private EditText searchEt;
-    private TextView clearBtn, statusTv, refreshBtn, cacheImgsBtn;
+    private TextView statusTv, refreshBtn, cacheImgsBtn;
+    private View clearBtn;
     private ProgressBar loadingBar;
     private ListView listView;
     private ColAdapter adapter;
@@ -137,12 +138,7 @@ public class CollectiblesActivity extends Activity {
         searchEt.setPadding(dp(4), dp(8), dp(4), dp(8));
         searchCard.addView(searchEt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        clearBtn = new TextView(this);
-        clearBtn.setText("×");
-        clearBtn.setTextColor(UiTheme.ON_SURFACE_VARIANT);
-        clearBtn.setTextSize(18f);
-        clearBtn.setGravity(Gravity.CENTER);
-        clearBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
+        clearBtn = UiTheme.makeCloseIcon(this, UiTheme.ON_SURFACE_VARIANT, 28f);
         clearBtn.setVisibility(View.GONE);
         clearBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { searchEt.setText(""); }
@@ -193,6 +189,9 @@ public class CollectiblesActivity extends Activity {
 
         listView = new ListView(this);
         listView.setVerticalScrollBarEnabled(false);
+        shell.setOnTitleDoubleTap(new Runnable() {
+            public void run() { if (listView != null) listView.smoothScrollToPosition(0); }
+        });
         listView.setDivider(null);
         listView.setDividerHeight(dp(8));
         listView.setClipToPadding(false);

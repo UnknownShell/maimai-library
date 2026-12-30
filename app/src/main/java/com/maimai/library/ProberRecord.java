@@ -52,11 +52,16 @@ public class ProberRecord {
         return s.trim();
     }
 
+    public boolean isAp() {
+        return "ap".equalsIgnoreCase(fc) || "app".equalsIgnoreCase(fc);
+    }
+
     public int computedRating() {
         if (ds <= 0 && ra > 0) return ra;
-        return RatingCalc.achievementToRating(
+        int base = RatingCalc.achievementToRating(
                 (int) Math.round(ds * 10.0),
                 (int) Math.round(achievements * 10000.0));
+        return base + (isAp() && base > 0 ? 1 : 0);
     }
 
     public int getMainColor() {

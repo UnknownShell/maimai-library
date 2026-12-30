@@ -236,6 +236,9 @@ public class UpdateContentActivity extends Activity {
         // Virtualized ListView (recycles visible rows cleanly without freezing UI or DynamicBgView)
         listView = new ListView(this);
         listView.setVerticalScrollBarEnabled(false);
+        shell.setOnTitleDoubleTap(new Runnable() {
+            public void run() { if (listView != null) listView.smoothScrollToPosition(0); }
+        });
         listView.setDivider(null);
         listView.setDividerHeight(dp(7));
         listView.setClipToPadding(false);

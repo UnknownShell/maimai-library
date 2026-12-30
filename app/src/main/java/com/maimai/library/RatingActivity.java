@@ -176,6 +176,9 @@ public class RatingActivity extends Activity implements
         setContentView(shell.frame);
 
         renderModeSegBar();
+        shell.setOnTitleDoubleTap(new Runnable() {
+            public void run() { if (mainScroll != null) mainScroll.smoothScrollTo(0, 0); }
+        });
 
         CrawlerCaller.setListener(this);
         LocalVpnService.addOnStatusChangedListener(this);

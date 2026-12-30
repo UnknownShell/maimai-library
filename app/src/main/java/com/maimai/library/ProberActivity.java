@@ -45,6 +45,8 @@ public class ProberActivity extends Activity {
     private UiTheme.PageShell shell;
     private TextView tabOld, tabNew, statusView, saveBtn, themeBtn;
     private View refreshBtn;
+    private View refreshIconView;
+    private android.animation.ObjectAnimator refreshSpinAnim;
     private TextView totalRatingTv, b35ChipTv, b15ChipTv, floorChipTv, scopeTv;
     private ProgressBar loadingBar;
     private ListView listView;
@@ -61,6 +63,31 @@ public class ProberActivity extends Activity {
     private boolean unmatchedShown = false;
 
     private int dp(float v) { return UiTheme.dp(this, v); }
+
+    private void setLoadingActive(boolean active) {
+        if (loadingBar != null) loadingBar.setVisibility(active ? View.VISIBLE : View.GONE);
+        if (refreshIconView == null) return;
+        if (active) {
+            if (refreshSpinAnim == null) {
+                refreshSpinAnim = android.animation.ObjectAnimator.ofFloat(refreshIconView, "rotation", 0f, 360f);
+                refreshSpinAnim.setDuration(900L);
+                refreshSpinAnim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                refreshSpinAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+            }
+            if (!refreshSpinAnim.isStarted()) refreshSpinAnim.start();
+        } else {
+            if (refreshSpinAnim != null && refreshSpinAnim.isRunning()) refreshSpinAnim.cancel();
+            refreshIconView.setRotation(0f);
+        }
+    }
+
+    @Override protected void onDestroy() {
+        if (refreshSpinAnim != null) {
+            refreshSpinAnim.cancel();
+            refreshSpinAnim = null;
+        }
+        super.onDestroy();
+    }
 
     @Override public void onBackPressed() {
         if (shell != null && shell.handleBack(this)) return;
@@ -121,34 +148,47 @@ public class ProberActivity extends Activity {
             private final android.graphics.Path arrow = new android.graphics.Path();
             @Override protected void onDraw(android.graphics.Canvas canvas) {
                 super.onDraw(canvas);
+                float size = Math.min(getWidth(), getHeight());
                 float cx = getWidth() / 2f;
                 float cy = getHeight() / 2f;
-                float r = Math.min(getWidth(), getHeight()) * 0.25f;
-                float sw = dp(1.9f);
+                float r = size * 0.168f;
+                float sw = size * 0.052f;
                 p.setColor(iconColor);
                 p.setStyle(android.graphics.Paint.Style.STROKE);
                 p.setStrokeWidth(sw);
                 p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
                 p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
                 oval.set(cx - r, cy - r, cx + r, cy + r);
-                canvas.drawArc(oval, -52f, 292f, false, p);
-                double rad = Math.toRadians(-52f);
-                float ex = (float) (cx + r * Math.cos(rad));
-                float ey = (float) (cy + r * Math.sin(rad));
-                float ah = dp(4.2f);
+                canvas.drawArc(oval, 22f, 286f, false, p);
+
+                double th = Math.toRadians(308.0);
+                float ex = (float) (cx + r * Math.cos(th));
+                float ey = (float) (cy + r * Math.sin(th));
+                float tx = (float) (-Math.sin(th));
+                float ty = (float) (Math.cos(th));
+                float nx = (float) (Math.cos(th));
+                float ny = (float) (Math.sin(th));
+                float tipLen = size * 0.098f;
+                float halfBase = size * 0.074f;
                 arrow.reset();
-                arrow.moveTo(ex - ah * 0.95f, ey - ah * 0.15f);
-                arrow.lineTo(ex + ah * 0.1f, ey + ah * 0.15f);
-                arrow.lineTo(ex + ah * 0.05f, ey - ah * 0.95f);
+                arrow.moveTo(ex + tx * tipLen * 0.78f, ey + ty * tipLen * 0.78f);
+                arrow.lineTo(ex - tx * tipLen * 0.18f + nx * halfBase, ey - ty * tipLen * 0.18f + ny * halfBase);
+                arrow.lineTo(ex - tx * tipLen * 0.18f - nx * halfBase, ey - ty * tipLen * 0.18f - ny * halfBase);
+                arrow.close();
+                p.setStyle(android.graphics.Paint.Style.FILL);
                 canvas.drawPath(arrow, p);
             }
         };
+        refreshIconView = refreshIcon;
         refreshWrap.addView(refreshIcon, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         refreshBtn = refreshWrap;
         LinearLayout.LayoutParams rblp = new LinearLayout.LayoutParams(dp(40), dp(40));
         rblp.leftMargin = dp(8);
         shell.headerRow.addView(refreshWrap, rblp);
+        shell.setOnTitleDoubleTap(new Runnable() {
+            public void run() { if (listView != null) listView.smoothScrollToPosition(0); }
+        });
 
         // B50 Summary Dashboard Card
         boolean dark = UiTheme.isCurrentlyDark();
@@ -420,13 +460,13 @@ public class ProberActivity extends Activity {
         });
 
         if (useLxns) {
-            loadingBar.setVisibility(View.VISIBLE);
+            setLoadingActive(true);
             statusView.setText(hasCache
                     ? "已加载缓存 · 正在后台同步落雪成绩..."
                     : "正在同步落雪个人 API 成绩...");
             LxnsApi.syncPersonalScoresAsync(this, lxTok, new DataSourceManager.UpdateCallback() {
                 public void onDone(boolean ok, String message) {
-                    loadingBar.setVisibility(View.GONE);
+                    setLoadingActive(false);
                     if (ok) {
                         try {
                             JSONObject root = new JSONObject(ProberPrefs.getCachedRecords(ProberActivity.this));
@@ -453,13 +493,13 @@ public class ProberActivity extends Activity {
             finish();
             return;
         }
-        loadingBar.setVisibility(View.VISIBLE);
+        setLoadingActive(true);
         statusView.setText(hasCache
                 ? "已加载缓存 · 正在后台刷新水鱼成绩..."
                 : "正在向水鱼网请求成绩...");
         ProberApi.fetchRecords(this, cookie, new ProberApi.RecordsCallback() {
             public void onSuccess(String rawJson, JSONObject root, boolean fromCache) {
-                loadingBar.setVisibility(View.GONE);
+                setLoadingActive(false);
                 if (ProberPrefs.getUseDivingFishNickname(ProberActivity.this)) {
                     ProberPrefs.saveDivingFishNickname(ProberActivity.this, root.optString("nickname", ""));
                 }
@@ -470,7 +510,7 @@ public class ProberActivity extends Activity {
             }
 
             public void onError(String message, boolean needRelogin) {
-                loadingBar.setVisibility(View.GONE);
+                setLoadingActive(false);
                 if (allRecords.isEmpty()) {
                     Toast.makeText(ProberActivity.this, message, Toast.LENGTH_SHORT).show();
                     if (needRelogin) {
@@ -582,7 +622,7 @@ public class ProberActivity extends Activity {
     }
 
     private void doGenerateBest50() {
-        loadingBar.setVisibility(View.VISIBLE);
+        setLoadingActive(true);
         saveBtn.setEnabled(false);
         final String theme = ProberPrefs.getB50Theme(this);
         if ("union_1".equals(theme) || "union_2".equals(theme)) {
@@ -595,7 +635,7 @@ public class ProberActivity extends Activity {
                     new CreateBest50.Callback() {
                         public void onDone(boolean ok, final CreateBest50.SaveResult res, String err) {
                             if (ok && res != null) {
-                                loadingBar.setVisibility(View.GONE);
+                                setLoadingActive(false);
                                 saveBtn.setEnabled(true);
                                 Toast.makeText(ProberActivity.this, "文件已保存至 " + res.path, Toast.LENGTH_LONG).show();
                                 showBest50PreviewDialog(res);
@@ -615,7 +655,7 @@ public class ProberActivity extends Activity {
     private void generateLocalBest50() {
         CreateBest50.generateAsync(this, b35, b15, new CreateBest50.Callback() {
             public void onDone(boolean ok, final CreateBest50.SaveResult res, String err) {
-                loadingBar.setVisibility(View.GONE);
+                setLoadingActive(false);
                 saveBtn.setEnabled(true);
                 if (ok && res != null) {
                     showBest50PreviewDialog(res);
@@ -1189,9 +1229,10 @@ public class ProberActivity extends Activity {
             item.diffLabel = r.diffShortLabel();
             item.ds = ds;
             item.achievements = r.achievements;
-            item.rating = RatingCalc.achievementToRating(
+            int baseRa = RatingCalc.achievementToRating(
                     (int) Math.round(ds * 10.0),
                     (int) Math.round(r.achievements * 10000.0));
+            item.rating = baseRa + (r.isAp() && baseRa > 0 ? 1 : 0);
             DetailTools.ChartStat cs = DetailTools.findChartStat(stats, r.songId, r.levelIndex, r.level);
             if (cs != null) {
                 item.fitDiff = cs.hasFitDiff ? cs.fitDiff : 0.0;
@@ -1604,9 +1645,9 @@ public class ProberActivity extends Activity {
                     ? RatingCalc.achievementToRating((int) Math.round(r.ds * 10.0), 1005000)
                     : Math.max(calcRa, r.ra);
             int apMaxRa = baseMaxRa + 1;
-            boolean isAp = "ap".equalsIgnoreCase(r.fc) || "app".equalsIgnoreCase(r.fc);
+            boolean isAp = r.isAp();
             boolean isSssPlus = r.achievements >= 100.5;
-            int dispRa = (isAp && r.ds > 0 && calcRa > 0) ? Math.max(r.ra, calcRa + 1) : calcRa;
+            int dispRa = calcRa;
 
             TextView raBig = (TextView) outer.findViewWithTag("raBig");
             TextView raSub = (TextView) outer.findViewWithTag("raSub");

@@ -222,6 +222,9 @@ public class VersionCheckActivity extends Activity {
 
         listView = new ListView(this);
         listView.setVerticalScrollBarEnabled(false);
+        shell.setOnTitleDoubleTap(new Runnable() {
+            public void run() { if (listView != null) listView.smoothScrollToPosition(0); }
+        });
         listView.setDivider(null);
         listView.setDividerHeight(0);
         listView.setSelector(android.R.color.transparent);

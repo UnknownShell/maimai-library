@@ -63,7 +63,8 @@ public class MainActivity extends Activity {
     private static final int REQ_BACKUP_IMPORT = 4302;
 
     private EditText search;
-    private TextView clearSearchBtn, resetFilterBtn;
+    private TextView resetFilterBtn;
+    private View clearSearchBtn;
     private Spinner spCat, spVer, spType, spSort;
     private TextView tagBtn;
     private EditText levelInput;
@@ -428,12 +429,7 @@ public class MainActivity extends Activity {
         search.setPadding(0, dp(8), 0, dp(8));
         searchBar.addView(search, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        clearSearchBtn = new TextView(this);
-        clearSearchBtn.setText("✕");
-        clearSearchBtn.setTextColor(UiTheme.ON_SURFACE_VARIANT);
-        clearSearchBtn.setTextSize(14f);
-        clearSearchBtn.setGravity(Gravity.CENTER);
-        clearSearchBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
+        clearSearchBtn = UiTheme.makeCloseIcon(this, UiTheme.ON_SURFACE_VARIANT, 28f);
         clearSearchBtn.setVisibility(View.GONE);
         clearSearchBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { search.setText(""); }
@@ -522,6 +518,18 @@ public class MainActivity extends Activity {
         countView = new TextView(this);
         countView.setTextColor(UiTheme.ON_SURFACE_VARIANT);
         countView.setTextSize(12);
+        final long[] lastCountTapMs = {0L};
+        countView.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - lastCountTapMs[0] <= 420L) {
+                    lastCountTapMs[0] = 0L;
+                    if (list != null) list.smoothScrollToPosition(0);
+                } else {
+                    lastCountTapMs[0] = now;
+                }
+            }
+        });
         metaRow.addView(countView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView randomBtn = new TextView(this);

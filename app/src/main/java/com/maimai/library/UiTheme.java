@@ -262,8 +262,10 @@ public class UiTheme {
         public final FrameLayout frame;
         public final LinearLayout root;
         public final LinearLayout headerRow;
+        public final LinearLayout titleCol;
         public final boolean builtInDark;
         public boolean uiHidden = false;
+        private long lastTitleTapMs = 0L;
 
         public PageShell(final Activity act, String titleText, String subText) {
             setupImmersive(act);
@@ -283,14 +285,37 @@ public class UiTheme {
             headerRow.setOrientation(LinearLayout.HORIZONTAL);
             headerRow.setGravity(Gravity.CENTER_VERTICAL);
 
-            TextView back = new TextView(act);
-            back.setText("←");
-            back.setTextColor(ON_SURFACE);
-            back.setTextSize(17f);
-            back.setTypeface(Typeface.DEFAULT_BOLD);
-            back.setGravity(Gravity.CENTER);
+            FrameLayout back = new FrameLayout(act);
+            back.setContentDescription("返回");
             back.setBackground(round(act, SURFACE_HIGH, 20, OUTLINE_VARIANT));
             back.setElevation(dp(act, 2));
+            final int backColor = ON_SURFACE;
+            View backArrow = new View(act) {
+                private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                private final android.graphics.Path path = new android.graphics.Path();
+                @Override protected void onDraw(android.graphics.Canvas canvas) {
+                    super.onDraw(canvas);
+                    float size = Math.min(getWidth(), getHeight());
+                    float cx = getWidth() / 2f;
+                    float cy = getHeight() / 2f;
+                    float sw = size * 0.052f;
+                    float halfLen = size * 0.165f;
+                    float head = size * 0.115f;
+                    p.setColor(backColor);
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setStrokeWidth(sw);
+                    p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                    p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+                    canvas.drawLine(cx - halfLen, cy, cx + halfLen, cy, p);
+                    path.reset();
+                    path.moveTo(cx - halfLen + head, cy - head * 0.90f);
+                    path.lineTo(cx - halfLen, cy);
+                    path.lineTo(cx - halfLen + head, cy + head * 0.90f);
+                    canvas.drawPath(path, p);
+                }
+            };
+            back.addView(backArrow, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             back.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { act.finish(); }
             });
@@ -298,7 +323,7 @@ public class UiTheme {
             blp.rightMargin = dp(act, 12);
             headerRow.addView(back, blp);
 
-            LinearLayout titleCol = new LinearLayout(act);
+            titleCol = new LinearLayout(act);
             titleCol.setOrientation(LinearLayout.VERTICAL);
             TextView tv = new TextView(act);
             tv.setText(titleText);
@@ -345,6 +370,21 @@ public class UiTheme {
             });
         }
 
+        public void setOnTitleDoubleTap(final Runnable action) {
+            if (action == null) return;
+            titleCol.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (now - lastTitleTapMs <= 420L) {
+                        lastTitleTapMs = 0L;
+                        action.run();
+                    } else {
+                        lastTitleTapMs = now;
+                    }
+                }
+            });
+        }
+
         public boolean recreateIfThemeChanged(Activity act) {
             if (act != null && builtInDark != isDark(act)) {
                 applyTheme(act);
@@ -367,6 +407,32 @@ public class UiTheme {
             }
             return false;
         }
+    }
+
+    /** Crisp vector Canvas close/clear "×" icon view (centered regardless of font metrics). */
+    public static View makeCloseIcon(Context c, final int color, float sizeDp) {
+        final int px = dp(c, sizeDp);
+        View v = new View(c) {
+            private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onMeasure(int ws, int hs) {
+                setMeasuredDimension(resolveSize(px, ws), resolveSize(px, hs));
+            }
+            @Override protected void onDraw(android.graphics.Canvas canvas) {
+                super.onDraw(canvas);
+                float cx = getWidth() / 2f;
+                float cy = getHeight() / 2f;
+                float r = Math.min(getWidth(), getHeight()) * 0.19f;
+                float sw = Math.max(dp(getContext(), 1.6f), Math.min(getWidth(), getHeight()) * 0.06f);
+                p.setColor(color);
+                p.setStyle(android.graphics.Paint.Style.STROKE);
+                p.setStrokeWidth(sw);
+                p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                canvas.drawLine(cx - r, cy - r, cx + r, cy + r, p);
+                canvas.drawLine(cx - r, cy + r, cx + r, cy - r, p);
+            }
+        };
+        v.setContentDescription("清空");
+        return v;
     }
 
     /** MD3 Filled Button (primary=true) or Filled Tonal Button (primary=false). */

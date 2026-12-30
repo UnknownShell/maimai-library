@@ -343,6 +343,9 @@ public class ArcadeActivity extends Activity {
 
         listView = new ListView(this);
         listView.setVerticalScrollBarEnabled(false);
+        shell.setOnTitleDoubleTap(new Runnable() {
+            public void run() { if (listView != null) listView.smoothScrollToPosition(0); }
+        });
         listView.setDivider(null);
         listView.setDividerHeight(dp(8));
         listView.setClipToPadding(false);

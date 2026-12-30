@@ -191,8 +191,11 @@ public class DetailActivity extends Activity {
         talp.leftMargin = dp(6);
         shell.headerRow.addView(topActs, talp);
 
-        ScrollView sv = new ScrollView(this);
+        final ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
+        shell.setOnTitleDoubleTap(new Runnable() {
+            public void run() { sv.smoothScrollTo(0, 0); }
+        });
         final LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(0, dp(10), 0, dp(28));
@@ -878,6 +881,7 @@ public class DetailActivity extends Activity {
                 int lx10 = (int) Math.round(sh.internal * 10.0);
                 int ax = (int) Math.round(myRec.achievements * 10000.0);
                 int curRa = myRec.computedRating();
+                boolean isAp = myRec.isAp();
                 int[] mAchis = {970000, 990000, 995000, 1000000, 1005000};
                 String[] mTags = {"S", "SS", "SS+", "SSS", "SSS+"};
                 int nextIdx = -1;
@@ -888,14 +892,15 @@ public class DetailActivity extends Activity {
                 TextView deltaTv = new TextView(this);
                 if (nextIdx >= 0) {
                     double gapNext = (mAchis[nextIdx] - ax) / 10000.0;
-                    int nextRa = RatingCalc.achievementToRating(lx10, mAchis[nextIdx]);
+                    int nextRa = RatingCalc.achievementToRating(lx10, mAchis[nextIdx]) + (isAp ? 1 : 0);
                     int gainNext = Math.max(0, nextRa - curRa);
                     StringBuilder db = new StringBuilder();
                     db.append("距 ").append(mTags[nextIdx]).append(String.format(Locale.US, " 差 %.4f%%", gapNext));
                     if (gainNext > 0) db.append("（+").append(gainNext).append(" Ra）");
                     if (nextIdx < 4) {
                         double gapTop = (1005000 - ax) / 10000.0;
-                        int topGain = Math.max(0, RatingCalc.achievementToRating(lx10, 1005000) - curRa);
+                        int topRa = RatingCalc.achievementToRating(lx10, 1005000) + (isAp ? 1 : 0);
+                        int topGain = Math.max(0, topRa - curRa);
                         db.append(" · 距 SSS+ ").append(String.format(Locale.US, "%.4f%%", gapTop));
                         if (topGain > 0) db.append("（+").append(topGain).append("）");
                     }
@@ -904,12 +909,18 @@ public class DetailActivity extends Activity {
                     deltaTv.setBackground(round(
                             darkScore ? 0x33FDBA4D : 0xB8FFF3C4, 8,
                             darkScore ? 0x55FDBA4D : 0x55D98A1A));
-                } else {
-                    deltaTv.setText("已达成 SSS+ · 最高单曲 Rating");
+                } else if (isAp) {
+                    deltaTv.setText("已达成 SSS+ AP · 最高单曲 Rating（MAX+）");
                     deltaTv.setTextColor(darkScore ? 0xFF86EFAC : 0xFF166534);
                     deltaTv.setBackground(round(
                             darkScore ? 0x3322BB5B : 0xB8DCFCE7, 8,
                             darkScore ? 0x5522BB5B : 0x5516A34A));
+                } else {
+                    deltaTv.setText("已达成 SSS+ · 达成 AP 可再 +1 Ra（MAX+）");
+                    deltaTv.setTextColor(darkScore ? 0xFFFDE68A : 0xFF8A4B00);
+                    deltaTv.setBackground(round(
+                            darkScore ? 0x33FDBA4D : 0xB8FFF3C4, 8,
+                            darkScore ? 0x55FDBA4D : 0x55D98A1A));
                 }
                 deltaTv.setTextSize(10.5f);
                 deltaTv.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1050,7 +1061,7 @@ public class DetailActivity extends Activity {
                 t.setTextSize(10.5f);
                 t.setTypeface(Typeface.DEFAULT_BOLD);
                 t.setPadding(dp(8), dp(2), dp(8), dp(2));
-                t.setBackground(round(UiTheme.isCurrentlyDark() ? 0x1AFFFFFF : 0xFFFFFFFF, 8, parseColor(tg.color)));
+                t.setBackground(round(UiTheme.isCurrentlyDark() ? 0x28FFFFFF : 0xFFFFFFFF, 8, parseColor(tg.color)));
                 tags.addView(t);
             }
             wb.addView(tags, tglp);

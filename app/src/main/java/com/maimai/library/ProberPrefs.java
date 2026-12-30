@@ -301,6 +301,8 @@ public class ProberPrefs {
         return null;
     }
 
+    private static final java.util.concurrent.ExecutorService RECORD_MAP_EXEC = Executors.newSingleThreadExecutor();
+
     /** Parses prober_records.json on a background thread and returns a reusable chart map (songId:levelIndex -> best). */
     public static void loadCachedRecordMapAsync(final Context ctx, final RecordMapCallback cb) {
         Map<String, ProberRecord> warm = getWarmRecordMap();
@@ -310,7 +312,7 @@ public class ProberPrefs {
         }
         final Context app = ctx.getApplicationContext();
         final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
-        Executors.newSingleThreadExecutor().execute(new Runnable() {
+        RECORD_MAP_EXEC.execute(new Runnable() {
             public void run() {
                 final int epochAtStart = recordsEpoch;
                 Map<String, ProberRecord> map = new HashMap<>();
