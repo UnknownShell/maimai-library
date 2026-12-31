@@ -768,7 +768,7 @@ public class UpdateContentActivity extends Activity {
             HttpURLConnection conn = null;
             try {
                 conn = (HttpURLConnection) new URL(u).openConnection();
-                conn.setRequestProperty("User-Agent", "maimai-library/1.2.1");
+                conn.setRequestProperty("User-Agent", "maimai-library/1.2.2");
                 conn.setConnectTimeout(6000);
                 conn.setReadTimeout(8000);
                 if (conn.getResponseCode() != 200) continue;
@@ -804,7 +804,7 @@ public class UpdateContentActivity extends Activity {
     private String httpGet(String urlStr) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setRequestMethod("GET");
-        conn.setRequestProperty("User-Agent", "maimai-library/1.2.1 (LXNS-Calendar)");
+        conn.setRequestProperty("User-Agent", "maimai-library/1.2.2 (LXNS-Calendar)");
         conn.setConnectTimeout(12000);
         conn.setReadTimeout(20000);
         try {

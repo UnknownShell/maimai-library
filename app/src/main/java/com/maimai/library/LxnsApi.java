@@ -37,7 +37,7 @@ import java.util.zip.GZIPInputStream;
 public class LxnsApi {
 
     public static final String BASE = "https://maimai.lxns.net";
-    private static final String UA = "maimai-library/1.2.1 (LXNS-Personal-Client)";
+    private static final String UA = "maimai-library/1.2.2 (LXNS-Personal-Client)";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static class HttpResult {
